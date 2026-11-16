@@ -1,3 +1,5 @@
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -63,6 +65,17 @@
   }
   .label-xs {
     @apply text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground;
+  }
+  /* Enterprise type roles: display, body, and tabular data. */
+  .font-display {
+    font-family: "Space Grotesk", "Inter", ui-sans-serif, system-ui, sans-serif;
+  }
+  .font-data {
+    font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+  .hairline {
+    @apply border border-white/[0.08];
   }
 }
 
