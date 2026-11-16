@@ -133,6 +133,12 @@ Code passing unit tests/build/CI is not live-service or production certification
   - Add role-aware controls backed by server capabilities, not merely hidden UI.
   - **Acceptance:** multi-tenant/wrong-role matrix includes every route/tool and
     denial happens before reads/writes; malformed inputs never become writes.
+  - **Slice landed 2026-11-16:** `lib/authorization.ts` now holds a declarative
+    capability matrix and `assertCapabilityForRole`; `lib/auth.ts` exposes the
+    single enforcement point `requireCapability`. All six admin/scheduled-job
+    routes declare a capability. Verified by `__tests__/capabilities.test.ts`
+    plus the full gate (253 tests, 8/8 classifier, build). The per-route and
+    per-tool audit and the request-schema half of this item remain open.
 
 ## P1 — Complete operational workflows
 

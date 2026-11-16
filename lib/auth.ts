@@ -2,6 +2,7 @@ import { auth } from '@clerk/nextjs/server';
 import { NextRequest } from 'next/server';
 import { timingSafeEqual } from 'crypto';
 import {
+  getCapability,
   hasPermission,
   normalizeRole,
   type AppRole,
@@ -114,6 +115,47 @@ export function isAdminSecretValid(req: NextRequest): boolean {
   const providedBytes = Buffer.from(provided);
   if (providedBytes.length !== expectedBytes.length) return false;
   return timingSafeEqual(providedBytes, expectedBytes);
+}
+
+/**
+ * Single enforcement point for a declared capability. Denials happen before
+ * callers connect to the database or reach an external service.
+ */
+export async function requireCapability(
+  capabilityId: string,
+  req?: NextRequest
+): Promise<AuthContext & { orgId: string; userId: string }> {
+  const capability = getCapability(capabilityId);
+  if (!capability) {
+    throw new AuthorizationError('Unknown capability', 403);
+  }
+
+  switch (capability.access) {
+    case 'public': {
+      const ctx = await getAuthContext();
+      return { ...ctx, orgId: ctx.orgId ?? '', userId: ctx.userId ?? 'anonymous' };
+    }
+    case 'service': {
+      if (!req) {
+        throw new AuthorizationError('Service capability requires a request context', 403);
+      }
+      return requireMaintenanceAccess(req);
+    }
+    case 'admin': {
+      const ctx = await requirePermission(capability.permission ?? 'admin:operate');
+      if (ctx.role !== 'admin') {
+        throw new AuthorizationError('Administrator role required', 403);
+      }
+      return ctx;
+    }
+    case 'tenant': {
+      const ctx = await requireWorkspace();
+      if (capability.permission && !hasPermission(ctx.role, capability.permission)) {
+        throw new AuthorizationError(`Missing permission: ${capability.permission}`, 403);
+      }
+      return ctx;
+    }
+  }
 }
 
 export function deriveEmail(authEmail: string | undefined, bodyEmail: string | undefined): string {

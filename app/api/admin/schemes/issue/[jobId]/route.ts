@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
 import { SchemeIssueJob } from '@/models/SchemeIssueJob';
-import { AuthorizationError, requirePermission } from '@/lib/auth';
+import { AuthorizationError, requireCapability } from '@/lib/auth';
 
-export async function GET(req: NextRequest, { params }: { params: Promise<{ jobId: string }> }) {
+export async function GET(_req: NextRequest, { params }: { params: Promise<{ jobId: string }> }) {
   try {
-    const authCtx = await requirePermission('admin:operate');
+    const authCtx = await requireCapability('admin.operate');
     const { jobId } = await params;
     await dbConnect();
     const job = await SchemeIssueJob.findOne({ _id: jobId, orgId: authCtx.orgId }).lean();

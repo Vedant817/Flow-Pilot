@@ -6,7 +6,7 @@ import { SchemeIssueJob } from '@/models/SchemeIssueJob';
 import { PromotionAudit } from '@/models/PromotionAudit';
 import { matchesSignals } from '@/lib/promotions/engine';
 import { isHoldout, generateCouponCode } from '@/lib/promotions/hash';
-import { AuthorizationError, requireMaintenanceAccess } from '@/lib/auth';
+import { AuthorizationError, requireCapability } from '@/lib/auth';
 import { rateLimitAsync } from '@/lib/rate-limit';
 import { acquireLock, releaseLock, refreshLock } from '@/lib/distributed-lock';
 
@@ -14,9 +14,9 @@ export async function POST(req: NextRequest) {
   const limited = await rateLimitAsync(req, { windowMs: 60_000, max: 5, keyPrefix: 'issue' });
   if (!limited.ok) return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429, headers: { 'Retry-After': String(limited.retryAfterSec) } as any });
 
-  let authCtx: Awaited<ReturnType<typeof requireMaintenanceAccess>>;
+  let authCtx: Awaited<ReturnType<typeof requireCapability>>;
   try {
-    authCtx = await requireMaintenanceAccess(req);
+    authCtx = await requireCapability('service.schemeIssue', req);
   } catch (error) {
     const status = error instanceof AuthorizationError ? error.status : 401;
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Unauthorized' }, { status });

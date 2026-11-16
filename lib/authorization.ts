@@ -57,3 +57,210 @@ export function addWorkspaceScope<T extends Record<string, unknown>>(
 ): Omit<T, 'orgId'> & { orgId: string } {
   return { ...filter, orgId };
 }
+
+/**
+ * Enterprise authorization contract.
+ *
+ * Every protected surface (API route, scheduled job or AI tool) declares one
+ * capability from this matrix. The access level decides *who may attempt* the
+ * operation; an optional permission decides *what they may do* once the
+ * workspace is known. Keeping this in one place makes the permission surface
+ * auditable and lets a denial happen before any database or network work.
+ */
+export type AccessLevel = 'public' | 'tenant' | 'service' | 'admin';
+
+export type CapabilityId =
+  | 'public.trackOrder'
+  | 'public.gmailWebhook'
+  | 'service.outbox'
+  | 'service.couponExpiry'
+  | 'service.schemeIssue'
+  | 'service.signalRebuild'
+  | 'service.backfill'
+  | 'tenant.orders.read'
+  | 'tenant.orders.write'
+  | 'tenant.orders.operate'
+  | 'tenant.inventory.read'
+  | 'tenant.inventory.write'
+  | 'tenant.pricing.write'
+  | 'tenant.promotions.read'
+  | 'tenant.promotions.write'
+  | 'tenant.promotions.approve'
+  | 'tenant.analytics.read'
+  | 'tenant.coupons.read'
+  | 'tenant.coupons.write'
+  | 'tenant.copilot.use'
+  | 'tenant.email.read'
+  | 'tenant.email.write'
+  | 'tenant.feedback.write'
+  | 'tenant.errors.read'
+  | 'admin.operate';
+
+export interface CapabilityDefinition {
+  readonly access: AccessLevel;
+  readonly permission?: Permission;
+  readonly description: string;
+}
+
+export const CAPABILITIES: Readonly<Record<CapabilityId, CapabilityDefinition>> = {
+  'public.trackOrder': {
+    access: 'public',
+    description: 'Opaque-token public order tracking; no session required.',
+  },
+  'public.gmailWebhook': {
+    access: 'public',
+    description: 'Gmail push ingress, authenticated by the webhook secret or verified OIDC token.',
+  },
+  'service.outbox': {
+    access: 'service',
+    permission: 'admin:operate',
+    description: 'Drain the durable outbox for one workspace (maintenance actor).',
+  },
+  'service.couponExpiry': {
+    access: 'service',
+    permission: 'admin:operate',
+    description: 'Expire issued coupons and lapsed schemes (maintenance actor).',
+  },
+  'service.schemeIssue': {
+    access: 'service',
+    permission: 'admin:operate',
+    description: 'Run or inspect a coupon issuance job (maintenance actor).',
+  },
+  'service.signalRebuild': {
+    access: 'service',
+    permission: 'admin:operate',
+    description: 'Rebuild materialized customer signals (maintenance actor).',
+  },
+  'service.backfill': {
+    access: 'service',
+    permission: 'admin:operate',
+    description: 'Bounded workspace migration/backfill (maintenance actor).',
+  },
+  'tenant.orders.read': {
+    access: 'tenant',
+    description: 'Read orders in the active workspace.',
+  },
+  'tenant.orders.write': {
+    access: 'tenant',
+    permission: 'orders:write',
+    description: 'Create canonical orders and drafts in the active workspace.',
+  },
+  'tenant.orders.operate': {
+    access: 'tenant',
+    permission: 'orders:write',
+    description: 'Append operational events (shipments, returns) to an order.',
+  },
+  'tenant.inventory.read': {
+    access: 'tenant',
+    description: 'Read stock, movements and forecasts in the active workspace.',
+  },
+  'tenant.inventory.write': {
+    access: 'tenant',
+    permission: 'inventory:write',
+    description: 'Adjust stock and catalog metadata in the active workspace.',
+  },
+  'tenant.pricing.write': {
+    access: 'tenant',
+    permission: 'pricing:write',
+    description: 'Change approved catalog prices in the active workspace.',
+  },
+  'tenant.promotions.read': {
+    access: 'tenant',
+    description: 'Read schemes, coupons and promotion analytics in the active workspace.',
+  },
+  'tenant.promotions.write': {
+    access: 'tenant',
+    permission: 'promotions:write',
+    description: 'Create and edit promotion schemes in the active workspace.',
+  },
+  'tenant.promotions.approve': {
+    access: 'tenant',
+    permission: 'promotions:approve',
+    description: 'Approve a scheme created by another user (two-person rule).',
+  },
+  'tenant.analytics.read': {
+    access: 'tenant',
+    description: 'Read organizational analytics in the active workspace.',
+  },
+  'tenant.coupons.read': {
+    access: 'tenant',
+    description: 'Look up coupons in the active workspace; PII reveal is separately gated.',
+  },
+  'tenant.coupons.write': {
+    access: 'tenant',
+    permission: 'promotions:write',
+    description: 'Issue or revoke coupons in the active workspace.',
+  },
+  'tenant.copilot.use': {
+    access: 'tenant',
+    description: 'Invoke the policy-gated copilot in the active workspace.',
+  },
+  'tenant.email.read': {
+    access: 'tenant',
+    description: 'Read inbound drafts and reviews in the active workspace.',
+  },
+  'tenant.email.write': {
+    access: 'tenant',
+    permission: 'orders:write',
+    description: 'Confirm drafts or apply reviewed amendments.',
+  },
+  'tenant.feedback.write': {
+    access: 'tenant',
+    description: 'Submit customer feedback in the active workspace.',
+  },
+  'tenant.errors.read': {
+    access: 'tenant',
+    description: 'Read operational exceptions in the active workspace.',
+  },
+  'admin.operate': {
+    access: 'admin',
+    permission: 'admin:operate',
+    description: 'Administrative operations scoped to the active workspace.',
+  },
+};
+
+export function isCapabilityId(value: string): value is CapabilityId {
+  return Object.prototype.hasOwnProperty.call(CAPABILITIES, value);
+}
+
+export function getCapability(id: string): CapabilityDefinition | undefined {
+  return isCapabilityId(id) ? CAPABILITIES[id] : undefined;
+}
+
+export interface CapabilityDecision {
+  readonly allowed: boolean;
+  readonly reason?: string;
+}
+
+/**
+ * Pure role-level decision used for tests, UI gating and fail-closed checks.
+ * It never grants workspace access on its own: tenant capabilities still need
+ * a verified active organization at request time.
+ */
+export function assertCapabilityForRole(
+  role: string | undefined,
+  id: string
+): CapabilityDecision {
+  const capability = getCapability(id);
+  if (!capability) return { allowed: false, reason: 'Unknown capability' };
+  if (capability.access === 'public') return { allowed: true };
+
+  const normalized = normalizeRole(role);
+  if (capability.access === 'service' || capability.access === 'admin') {
+    if (normalized !== 'admin' || !capability.permission) {
+      return { allowed: false, reason: 'Administrator access required' };
+    }
+    return hasPermission(normalized, capability.permission)
+      ? { allowed: true }
+      : { allowed: false, reason: `Missing permission: ${capability.permission}` };
+  }
+
+  if (capability.permission) {
+    return hasPermission(normalized, capability.permission)
+      ? { allowed: true }
+      : { allowed: false, reason: `Missing permission: ${capability.permission}` };
+  }
+  return normalized === 'viewer'
+    ? { allowed: false, reason: 'Workspace role required' }
+    : { allowed: true };
+}

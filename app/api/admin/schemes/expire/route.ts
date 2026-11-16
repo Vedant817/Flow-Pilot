@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
-import { AuthorizationError, requireMaintenanceAccess } from '@/lib/auth';
+import { AuthorizationError, requireCapability } from '@/lib/auth';
 import { PromotionAudit } from '@/models/PromotionAudit';
 
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
-  let authCtx: Awaited<ReturnType<typeof requireMaintenanceAccess>>;
+  let authCtx: Awaited<ReturnType<typeof requireCapability>>;
   try {
-    authCtx = await requireMaintenanceAccess(req);
+    authCtx = await requireCapability('service.couponExpiry', req);
   } catch (error) {
     const status = error instanceof AuthorizationError ? error.status : 401;
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Unauthorized' }, { status });
