@@ -93,6 +93,29 @@ export async function ensureQueryIndexes(db: Db): Promise<void> {
     db.collection('ai_source_controls').createIndex({ orgId: 1, kind: 1, refId: 1 }, { unique: true }),
     db.collection('conversations').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     db.collection('orders').createIndex({ orgId: 1, 'products.productId': 1, date: 1 }),
+    // Flow Point Phase 0 (Shopify D2C scoreboard)
+    db.collection('shop_connections').createIndex(
+      { orgId: 1 },
+      { unique: true, partialFilterExpression: { status: 'active' } }
+    ),
+    db.collection('shop_connections').createIndex({ shopDomain: 1 }, { unique: true }),
+    db.collection('flowpoint_inventory').createIndex(
+      { orgId: 1, shopifyVariantId: 1 },
+      { unique: true }
+    ),
+    db.collection('flowpoint_inventory').createIndex({ orgId: 1, lane: 1, rankScore: -1 }),
+    db.collection('flowpoint_inventory').createIndex({ orgId: 1, costSource: 1 }),
+    db.collection('flowpoint_orders').createIndex({ orgId: 1, shopifyOrderId: 1 }, { unique: true }),
+    db.collection('flowpoint_orders').createIndex({ orgId: 1, processedAt: -1 }),
+    db.collection('flowpoint_orders').createIndex({ orgId: 1, 'lineItems.shopifyVariantId': 1 }),
+    db.collection('action_events').createIndex({ orgId: 1, createdAt: -1 }),
+    db.collection('action_events').createIndex({ orgId: 1, kind: 1, createdAt: -1 }),
+    db.collection('org_billing').createIndex({ orgId: 1 }, { unique: true }),
+    db.collection('sync_cursors').createIndex(
+      { orgId: 1, shopDomain: 1, resource: 1 },
+      { unique: true }
+    ),
+    db.collection('webhook_receipts').createIndex({ shopDomain: 1, webhookId: 1 }, { unique: true }),
   ];
 
   const results = await Promise.allSettled(ops);
