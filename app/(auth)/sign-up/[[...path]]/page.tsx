@@ -51,8 +51,7 @@ export default function SignUpPage() {
               }}
               routing="path"
               path="/sign-up"
-              redirectUrl="/orders"
-              afterSignUpUrl="/orders"
+              fallbackRedirectUrl="/orders"
             />
           </div>
         </div>

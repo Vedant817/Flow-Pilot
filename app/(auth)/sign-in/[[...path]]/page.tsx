@@ -51,8 +51,7 @@ export default function SignInPage() {
               }}
               routing="path"
               path="/sign-in"
-              redirectUrl="/orders"
-              afterSignInUrl="/orders"
+              fallbackRedirectUrl="/orders"
             />
           </div>
         </div>
