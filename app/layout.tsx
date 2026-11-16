@@ -24,13 +24,28 @@ export const metadata: Metadata = {
   description: "Flow-Pilot is a comprehensive inventory & order management system that helps you manage your inventory in real-time.",
 };
 
+const localization = {
+  signIn: {
+    start: {
+      title: "Sign in to Flow-Pilot",
+      subtitle: "to continue to Flow-Pilot",
+    },
+  },
+  signUp: {
+    start: {
+      title: "Create your Flow-Pilot account",
+      subtitle: "to continue to Flow-Pilot",
+    },
+  },
+};
+
 export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
   return (
-    <ClerkProvider>
+    <ClerkProvider localization={localization}>
       <html lang="en">
         <body
           className={`${geistSans.variable} ${geistMono.variable} antialiased bg-[#08080A] text-zinc-100 min-h-screen overflow-y-auto`}
