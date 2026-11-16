@@ -88,6 +88,8 @@ export type CapabilityId =
   | 'tenant.promotions.approve'
   | 'tenant.analytics.read'
   | 'tenant.scoreboard.read'
+  | 'tenant.scoreboard.act'
+  | 'tenant.costs.write'
   | 'tenant.coupons.read'
   | 'tenant.coupons.write'
   | 'tenant.copilot.use'
@@ -186,6 +188,14 @@ export const CAPABILITIES: Readonly<Record<CapabilityId, CapabilityDefinition>> 
   'tenant.scoreboard.read': {
     access: 'tenant',
     description: 'Read the Flow Point inventory cash scoreboard.',
+  },
+  'tenant.scoreboard.act': {
+    access: 'tenant',
+    description: 'Record a Flow Point Act (deep link, export or snooze).',
+  },
+  'tenant.costs.write': {
+    access: 'tenant',
+    description: 'Upload unit costs for the Flow Point scoreboard (available on Free).',
   },
   'tenant.coupons.read': {
     access: 'tenant',
