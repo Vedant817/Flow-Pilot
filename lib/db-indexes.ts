@@ -116,6 +116,7 @@ export async function ensureQueryIndexes(db: Db): Promise<void> {
       { unique: true }
     ),
     db.collection('webhook_receipts').createIndex({ shopDomain: 1, webhookId: 1 }, { unique: true }),
+    db.collection('scoreboard_recompute_requests').createIndex({ orgId: 1, status: 1, createdAt: -1 }),
   ];
 
   const results = await Promise.allSettled(ops);
