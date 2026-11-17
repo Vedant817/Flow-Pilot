@@ -88,6 +88,7 @@ export type CapabilityId =
   | 'tenant.promotions.approve'
   | 'tenant.analytics.read'
   | 'tenant.scoreboard.read'
+  | 'tenant.sync.read'
   | 'tenant.scoreboard.act'
   | 'tenant.costs.write'
   | 'tenant.coupons.read'
@@ -188,6 +189,10 @@ export const CAPABILITIES: Readonly<Record<CapabilityId, CapabilityDefinition>> 
   'tenant.scoreboard.read': {
     access: 'tenant',
     description: 'Read the Flow Point inventory cash scoreboard.',
+  },
+  'tenant.sync.read': {
+    access: 'tenant',
+    description: 'Read Shopify connection freshness and sync counts.',
   },
   'tenant.scoreboard.act': {
     access: 'tenant',
