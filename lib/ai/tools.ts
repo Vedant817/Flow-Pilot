@@ -283,3 +283,39 @@ export async function toolSchemeAnalytics(context: ToolContext): Promise<ToolRes
     return { tool: 'scheme_analytics', status: 'unavailable', summary: 'Scheme analytics could not be verified because the data tool failed.', facts: {} };
   }
 }
+
+export async function toolReferenceCatalog(context: ToolContext): Promise<ToolResult> {
+  const db = (await dbConnect()).connection.db!;
+  const [products, prices, rates, mandi] = await Promise.all([
+    db.collection('reference_products').find({ orgId: context.orgId }, { projection: { name: 1, brand: 1, barcode: 1 } }).sort({ syncedAt: -1 }).limit(5).toArray(),
+    db.collection('reference_prices').find({ orgId: context.orgId }, { projection: { name: 1, price: 1, currency: 1, place: 1, observedOn: 1 } }).sort({ observedOn: -1 }).limit(3).toArray(),
+    db.collection('reference_fx').find({ orgId: context.orgId }, { projection: { rate: 1, rateDate: 1, pair: 1 } }).sort({ rateDate: -1 }).limit(1).toArray(),
+    db.collection('reference_mandi').find({ orgId: context.orgId }, { projection: { commodity: 1, market: 1, modalPrice: 1, arrivalDate: 1 } }).sort({ arrivalDate: -1 }).limit(3).toArray(),
+  ]);
+  if (!products.length && !prices.length && !rates.length && !mandi.length) {
+    return {
+      tool: 'reference_catalog',
+      summary: 'No public reference rows are stored for this workspace. An admin can sync Open Food Facts, Open Prices, Frankfurter, and data.gov.in. Those rows are not inventory or dealer accounts.',
+      facts: { products: 0 },
+    };
+  }
+  const names = products.map((row) => String(row.name ?? '')).filter(Boolean);
+  const rate = rates[0];
+  const parts = [
+    names.length ? `Public product names: ${names.join(', ')}.` : '',
+    rate ? `Display USD/INR rate ${rate.rate} on ${rate.rateDate}. Not an invoice rate.` : '',
+    mandi.length ? `Mandi rows: ${mandi.map((row) => `${row.commodity} at ${row.market}`).join(', ')}. Not on-hand stock.` : '',
+    prices.length ? `Shelf prices: ${prices.map((row) => `${row.name || row.place || 'item'} INR ${row.price}`).join(', ')}.` : '',
+    'Contains Open Food Facts and Open Prices data under the Open Database License. Not this workspace inventory.',
+  ].filter(Boolean);
+  return {
+    tool: 'reference_catalog',
+    summary: parts.join(' '),
+    facts: {
+      products: products.map((row) => ({ name: row.name, barcode: row.barcode })),
+      prices: prices.map((row) => ({ name: row.name, price: row.price, currency: row.currency, observedOn: row.observedOn })),
+      rate: rate ? { pair: rate.pair, rate: rate.rate, rateDate: rate.rateDate } : null,
+      mandi: mandi.map((row) => ({ commodity: row.commodity, market: row.market, modalPrice: row.modalPrice, arrivalDate: row.arrivalDate })),
+    },
+  };
+}

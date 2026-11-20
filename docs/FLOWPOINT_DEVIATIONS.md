@@ -16,6 +16,7 @@ with an additive change. Every deviation is recorded here.
 | §16 `TOKEN_ENCRYPTION_KEY` | Falls back to `INTEGRATION_ENCRYPTION_KEY` when the Shopify key is unset | That key is already the workspace secret for encrypted integration credentials. |
 | §5.4 webhook processing | `app/uninstalled` revokes the stored token in the webhook handler after HMAC verification | No worker is running yet. Leaving the token queued would keep a disconnected shop's credential. |
 | §5.2 offline token | The token request sends `expiring=1` and stores the refresh token encrypted with a separate `refresh` purpose | Shopify CLI docs require expiring offline tokens for new apps. No live shop was connected before the purpose was added to the encryption context, so no old ciphertext is in use. Refresh rotation is not implemented yet. |
+| §5 catalog data | Open Food Facts, Open Prices, Frankfurter, and data.gov.in rows live in `reference_*` collections | Those rows are public reference data with attribution. They are not Shopify catalog data and are not written into tenant inventory or orders. |
 | §6 `inrAtRisk` naming | Keep the spec formula but label the metric "cost value exposed", not "recovered cash" | Click/export events do not prove cash recovery. |
 
 ## Verification boundary

@@ -117,6 +117,10 @@ export async function ensureQueryIndexes(db: Db): Promise<void> {
     ),
     db.collection('webhook_receipts').createIndex({ shopDomain: 1, webhookId: 1 }, { unique: true }),
     db.collection('shopify_jobs').createIndex({ orgId: 1, status: 1, createdAt: 1 }),
+    db.collection('reference_products').createIndex({ orgId: 1, barcode: 1 }, { unique: true }),
+    db.collection('reference_prices').createIndex({ orgId: 1, productCode: 1, observedOn: 1 }, { unique: true }),
+    db.collection('reference_fx').createIndex({ orgId: 1, pair: 1, rateDate: 1 }, { unique: true }),
+    db.collection('reference_mandi').createIndex({ orgId: 1, market: 1, commodity: 1, arrivalDate: 1 }, { unique: true }),
     db.collection('scoreboard_recompute_requests').createIndex({ orgId: 1, status: 1, createdAt: -1 }),
   ];
 

@@ -7,7 +7,7 @@ export function canUseTool(role: AppRole | undefined, tool: string) {
   const normalized = normalizeRole(role);
   if (PRIVATE_TOOLS.has(tool)) return ['admin', 'finance', 'commercial', 'warehouse', 'operator'].includes(normalized);
   if (FINANCE_TOOLS.has(tool)) return ['admin', 'finance', 'commercial'].includes(normalized);
-  return ['orders_overview', 'revenue_series', 'top_products', 'low_stock', 'inventory_value', 'dealer_network'].includes(tool);
+  return ['orders_overview', 'revenue_series', 'top_products', 'low_stock', 'inventory_value', 'dealer_network', 'reference_catalog'].includes(tool);
 }
 export function memoryKinds(role: AppRole | undefined): Array<'knowledge' | 'inventory' | 'order' | 'feedback' | 'error'> {
   if (role === 'admin') return ['knowledge', 'inventory', 'order', 'feedback', 'error'];
