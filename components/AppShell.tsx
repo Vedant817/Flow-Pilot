@@ -65,6 +65,7 @@ const PALETTE_ACTIONS = [
   { label: 'Ask: which products are trending?', href: '/chatbot?q=Which%20products%20are%20trending%3F', icon: <Zap size={16} />, group: 'Copilot quick asks' },
   { label: 'Ask: what needs restocking?', href: '/chatbot?q=What%20needs%20restocking%3F', icon: <Zap size={16} />, group: 'Copilot quick asks' },
   { label: 'Ask: is demand growing?', href: '/chatbot?q=Is%20demand%20growing%20or%20shrinking%3F', icon: <Zap size={16} />, group: 'Copilot quick asks' },
+  { label: 'Ask: what needs attention today?', href: '/chatbot?q=What%20needs%20attention%20today%3F', icon: <Zap size={16} />, group: 'Copilot quick asks' },
 ];
 
 // Both overlays share keyboard containment and return focus to their opener.

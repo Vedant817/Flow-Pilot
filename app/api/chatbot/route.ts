@@ -87,6 +87,7 @@ export async function POST(req: NextRequest) {
             context = event.payload;
             send('sources', {
               intent: event.payload.intent,
+              generationMode: event.payload.generationMode,
               facts: event.payload.facts.map((f) => ({ tool: f.tool, summary: f.summary })),
               sources: event.payload.sources.map((s) => ({
                 kind: s.kind,
