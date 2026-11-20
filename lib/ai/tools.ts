@@ -199,14 +199,14 @@ export async function toolDealerNetwork(_context: ToolContext): Promise<ToolResu
   if (!summary) {
     return {
       tool: 'dealer_network',
-      summary: 'The UCI public dealer workspace has not been imported yet.',
+      summary: 'The UCI public dealer demo has not been imported. Those rows are not this workspace\'s dealers.',
       facts: { importCommand: 'npm run data:import:uci -- --reset' },
     };
   }
 
   return {
     tool: 'dealer_network',
-    summary: `Public dealer network: ${summary.dealers} accounts, £${Math.round(summary.revenue).toLocaleString('en-GB')} revenue, £${Math.round(summary.overdue).toLocaleString('en-GB')} overdue, ${summary.highRisk} high-risk accounts, ${Number(summary.serviceLevel).toFixed(1)}% average service level.`,
+    summary: `UCI demo dealer network, not this workspace's dealers: ${summary.dealers} accounts, £${Math.round(summary.revenue).toLocaleString('en-GB')} revenue, £${Math.round(summary.overdue).toLocaleString('en-GB')} overdue, ${summary.highRisk} high-risk accounts, ${Number(summary.serviceLevel).toFixed(1)}% average service level.`,
     facts: { summary, topTerritories: territories, highestRiskAccounts: riskAccounts, source: 'UCI Online Retail, CC BY 4.0' },
   };
 }
