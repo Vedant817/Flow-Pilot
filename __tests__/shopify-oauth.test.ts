@@ -64,7 +64,17 @@ beforeEach(() => {
   });
   (global.fetch as jest.Mock).mockImplementation(async (url: string) => {
     if (String(url).includes('/admin/oauth/access_token')) {
-      return { ok: true, status: 200, json: async () => ({ access_token: 'super-secret-token', scope: PHASE0_SCOPES.join(',') }) };
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          access_token: 'super-secret-token',
+          scope: PHASE0_SCOPES.join(','),
+          refresh_token: 'shprt_fixture',
+          expires_in: 3600,
+          refresh_token_expires_in: 7776000,
+        }),
+      };
     }
     return { ok: true, status: 200, json: async () => ({ data: { shop: { id: 'gid://shopify/Shop/99' } } }) };
   });
@@ -110,6 +120,10 @@ test('access tokens are bound to the workspace and shop', () => {
   expect(decryptAccessToken(encrypted, 'org_a', 'acme.myshopify.com', key)).toBe('super-secret-token');
   expect(() => decryptAccessToken(encrypted, 'org_b', 'acme.myshopify.com', key)).toThrow();
   expect(() => decryptAccessToken(encrypted, 'org_a', 'other.myshopify.com', key)).toThrow();
+  const refresh = encryptAccessToken('shprt_fixture', 'org_a', 'acme.myshopify.com', key, 'refresh');
+  expect(decryptAccessToken(refresh, 'org_a', 'acme.myshopify.com', key, 'refresh')).toBe('shprt_fixture');
+  expect(() => decryptAccessToken(encrypted, 'org_a', 'acme.myshopify.com', key, 'refresh')).toThrow();
+  expect(() => decryptAccessToken(refresh, 'org_a', 'acme.myshopify.com', key, 'access')).toThrow();
 });
 
 test('oauth callback hmac rejects a tampered query and a stale timestamp', () => {
@@ -182,9 +196,13 @@ test('callback stores an encrypted token and queues bootstrap without calling Gr
   const tokenCall = (global.fetch as jest.Mock).mock.calls[0];
   expect(String(tokenCall[0])).toBe('https://acme.myshopify.com/admin/oauth/access_token');
   expect(String(tokenCall[0])).not.toContain('client_secret');
+  expect(String(tokenCall[1].body)).toContain('expiring=1');
   expect(String((global.fetch as jest.Mock).mock.calls[1][0])).toBe('https://acme.myshopify.com/admin/api/2026-07/graphql.json');
   const saved = updateOne.mock.calls[0][1].$set;
   expect(saved.accessTokenEnc).not.toContain('super-secret-token');
+  expect(saved.refreshTokenEnc).not.toContain('shprt_fixture');
+  expect(saved.accessTokenExpiresAt).toBeInstanceOf(Date);
+  expect(saved.accessTokenExpiresAt.getTime()).toBeGreaterThan(Date.now());
   expect(saved.scopes).toEqual([...PHASE0_SCOPES]);
   expect(saved.shopifyShopId).toBe('gid://shopify/Shop/99');
   expect(jobInsert.mock.calls[0][0]).toMatchObject({

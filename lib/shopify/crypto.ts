@@ -95,13 +95,14 @@ export function encryptAccessToken(
   orgId: string,
   shopDomain: string,
   key: string,
+  purpose: 'access' | 'refresh' = 'access',
 ): EncryptedAccessToken {
   if (!token || !orgId || !shopDomain) {
     throw new ShopifyCryptoError('Access token, workspace and shop are required');
   }
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', encryptionKey(key), iv);
-  cipher.setAAD(Buffer.from(`shopify:${orgId}:${shopDomain}:v1`));
+  cipher.setAAD(Buffer.from(`shopify:${purpose}:${orgId}:${shopDomain}:v1`));
   const ciphertext = Buffer.concat([cipher.update(token, 'utf8'), cipher.final()]);
   return {
     version: 1,
@@ -116,10 +117,11 @@ export function decryptAccessToken(
   orgId: string,
   shopDomain: string,
   key: string,
+  purpose: 'access' | 'refresh' = 'access',
 ): string {
   if (token.version !== 1) throw new ShopifyCryptoError('Unsupported credential version');
   const decipher = createDecipheriv('aes-256-gcm', encryptionKey(key), Buffer.from(token.iv, 'base64'));
-  decipher.setAAD(Buffer.from(`shopify:${orgId}:${shopDomain}:v1`));
+  decipher.setAAD(Buffer.from(`shopify:${purpose}:${orgId}:${shopDomain}:v1`));
   decipher.setAuthTag(Buffer.from(token.tag, 'base64'));
   return Buffer.concat([
     decipher.update(Buffer.from(token.ciphertext, 'base64')),
@@ -152,13 +154,14 @@ export function verifyShopifyOAuthQueryHmac(
   return safeEqual(digest.toLowerCase(), hmac.toLowerCase());
 }
 
-/** Webhook HMAC is base64(HMAC-SHA256(rawBody, app secret)). */
+/** Webhook HMAC is base64(HMAC-SHA256(rawBody, app secret)), compared on the decoded bytes. */
 export function verifyShopifyWebhookHmac(
   rawBody: Buffer,
   header: string | null,
   secret: string,
 ): boolean {
-  if (!secret || !header || header.length > 512) return false;
-  const digest = createHmac('sha256', secret).update(rawBody).digest('base64');
-  return safeEqual(digest, header);
+  if (!secret || !header || header.length > 512 || !/^[A-Za-z0-9+/]+=*$/.test(header)) return false;
+  const provided = Buffer.from(header, 'base64');
+  const digest = createHmac('sha256', secret).update(rawBody).digest();
+  return provided.length === digest.length && timingSafeEqual(provided, digest);
 }

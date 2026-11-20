@@ -52,10 +52,20 @@ export interface ShopifyHttpResponse {
 
 export type ShopifyHttp = (url: string, init: RequestInit) => Promise<ShopifyHttpResponse>;
 
+function positiveSeconds(value: unknown): number | undefined {
+  const parsed = typeof value === 'number'
+    ? value
+    : typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : Number.NaN;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+}
+
 export interface OfflineTokenResult {
   accessToken: string;
   scope: string;
   shopifyShopId: string;
+  refreshToken?: string;
+  expiresIn?: number;
+  refreshTokenExpiresIn?: number;
 }
 
 export async function exchangeOfflineToken(
@@ -76,13 +86,26 @@ export async function exchangeOfflineToken(
       client_id: config.apiKey,
       client_secret: config.apiSecret,
       code,
+      // Shopify CLI docs: new apps must request expiring offline tokens.
+      expiring: '1',
     }),
     signal: AbortSignal.timeout(10_000),
   });
   if (!tokenResponse.ok) return null;
-  const tokenBody = await tokenResponse.json() as { access_token?: unknown; scope?: unknown };
+  const tokenBody = await tokenResponse.json() as {
+    access_token?: unknown;
+    scope?: unknown;
+    refresh_token?: unknown;
+    expires_in?: unknown;
+    refresh_token_expires_in?: unknown;
+  };
   if (typeof tokenBody.access_token !== 'string' || !tokenBody.access_token) return null;
   if (typeof tokenBody.scope !== 'string' || !scopesArePhase0(tokenBody.scope)) return null;
+  const refreshToken = typeof tokenBody.refresh_token === 'string' && tokenBody.refresh_token
+    ? tokenBody.refresh_token
+    : undefined;
+  const expiresIn = positiveSeconds(tokenBody.expires_in);
+  const refreshTokenExpiresIn = positiveSeconds(tokenBody.refresh_token_expires_in);
 
   const shopResponse = await http(`https://${shop}/admin/api/${config.apiVersion}/graphql.json`, {
     method: 'POST',
@@ -100,5 +123,12 @@ export async function exchangeOfflineToken(
   if (typeof shopifyShopId !== 'string' || !/^gid:\/\/shopify\/Shop\/\d+$/.test(shopifyShopId)) {
     return null;
   }
-  return { accessToken: tokenBody.access_token, scope: tokenBody.scope, shopifyShopId };
+  return {
+    accessToken: tokenBody.access_token,
+    scope: tokenBody.scope,
+    shopifyShopId,
+    refreshToken,
+    expiresIn,
+    refreshTokenExpiresIn,
+  };
 }

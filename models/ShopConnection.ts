@@ -5,6 +5,9 @@ export interface IShopConnection extends Document {
   shopDomain: string;
   shopifyShopId: string;
   accessTokenEnc: string;
+  refreshTokenEnc?: string;
+  accessTokenExpiresAt?: Date;
+  refreshTokenExpiresAt?: Date;
   scopes: string[];
   installedAt: Date;
   uninstalledAt?: Date;
@@ -23,6 +26,9 @@ const ShopConnectionSchema = new Schema<IShopConnection>(
     shopDomain: { type: String, required: true, lowercase: true, trim: true },
     shopifyShopId: { type: String, required: true },
     accessTokenEnc: { type: String, required: true },
+    refreshTokenEnc: { type: String },
+    accessTokenExpiresAt: { type: Date },
+    refreshTokenExpiresAt: { type: Date },
     scopes: { type: [String], required: true, default: [] },
     installedAt: { type: Date, required: true, default: Date.now },
     uninstalledAt: { type: Date },

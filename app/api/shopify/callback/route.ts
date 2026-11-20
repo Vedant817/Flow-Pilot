@@ -72,6 +72,9 @@ export async function GET(req: NextRequest) {
       shopDomain: shop,
       shopifyShopId: exchanged.shopifyShopId,
       accessToken: exchanged.accessToken,
+      refreshToken: exchanged.refreshToken,
+      expiresIn: exchanged.expiresIn,
+      refreshTokenExpiresIn: exchanged.refreshTokenExpiresIn,
       encryptionKey: key,
     });
     if (saved !== 'saved') return finish('error', appUrl);

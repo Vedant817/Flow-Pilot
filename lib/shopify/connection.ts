@@ -32,6 +32,9 @@ export async function upsertShopConnection(
     shopifyShopId: string;
     accessToken: string;
     encryptionKey: string;
+    refreshToken?: string;
+    expiresIn?: number;
+    refreshTokenExpiresIn?: number;
     now?: Date;
   },
 ): Promise<InstallPersistResult> {
@@ -53,22 +56,40 @@ export async function upsertShopConnection(
     input.orgId,
     shopDomain,
     input.encryptionKey,
+    'access',
   ));
+  const set: Record<string, unknown> = {
+    orgId: input.orgId,
+    shopDomain,
+    shopifyShopId: input.shopifyShopId,
+    accessTokenEnc,
+    scopes: [...PHASE0_SCOPES],
+    status: 'active',
+    installedAt: now,
+    lastSyncStatus: 'never',
+  };
+  const unset: Record<string, ''> = { uninstalledAt: '', lastSyncError: '' };
+  if (input.refreshToken) {
+    set.refreshTokenEnc = serializeAccessToken(encryptAccessToken(
+      input.refreshToken,
+      input.orgId,
+      shopDomain,
+      input.encryptionKey,
+      'refresh',
+    ));
+  } else {
+    unset.refreshTokenEnc = '';
+  }
+  if (input.expiresIn) set.accessTokenExpiresAt = new Date(now.getTime() + input.expiresIn * 1000);
+  else unset.accessTokenExpiresAt = '';
+  if (input.refreshTokenExpiresIn) {
+    set.refreshTokenExpiresAt = new Date(now.getTime() + input.refreshTokenExpiresIn * 1000);
+  } else {
+    unset.refreshTokenExpiresAt = '';
+  }
   await connections.updateOne(
     { shopDomain, orgId: input.orgId },
-    {
-      $set: {
-        orgId: input.orgId,
-        shopDomain,
-        shopifyShopId: input.shopifyShopId,
-        accessTokenEnc,
-        scopes: [...PHASE0_SCOPES],
-        status: 'active',
-        installedAt: now,
-        lastSyncStatus: 'never',
-      },
-      $unset: { uninstalledAt: '', lastSyncError: '' },
-    },
+    { $set: set, $unset: unset },
     { upsert: true },
   );
   return 'saved';
@@ -104,6 +125,7 @@ export async function revokeShopConnection(db: ShopifyDb, shopDomain: string, no
         status: 'uninstalled',
         uninstalledAt: now,
         accessTokenEnc: 'revoked',
+        refreshTokenEnc: 'revoked',
         lastSyncStatus: 'unhealthy',
       },
     },
