@@ -72,6 +72,7 @@ export type AccessLevel = 'public' | 'tenant' | 'service' | 'admin';
 export type CapabilityId =
   | 'public.trackOrder'
   | 'public.gmailWebhook'
+  | 'public.shopifyWebhook'
   | 'service.outbox'
   | 'service.couponExpiry'
   | 'service.schemeIssue'
@@ -98,7 +99,8 @@ export type CapabilityId =
   | 'tenant.email.write'
   | 'tenant.feedback.write'
   | 'tenant.errors.read'
-  | 'admin.operate';
+  | 'admin.operate'
+  | 'admin.shopify.connect';
 
 export interface CapabilityDefinition {
   readonly access: AccessLevel;
@@ -114,6 +116,10 @@ export const CAPABILITIES: Readonly<Record<CapabilityId, CapabilityDefinition>> 
   'public.gmailWebhook': {
     access: 'public',
     description: 'Gmail push ingress, authenticated by the webhook secret or verified OIDC token.',
+  },
+  'public.shopifyWebhook': {
+    access: 'public',
+    description: 'Shopify webhook ingress. Authenticity is the app-secret HMAC, not a Clerk session.',
   },
   'service.outbox': {
     access: 'service',
@@ -236,6 +242,11 @@ export const CAPABILITIES: Readonly<Record<CapabilityId, CapabilityDefinition>> 
     access: 'admin',
     permission: 'admin:operate',
     description: 'Administrative operations scoped to the active workspace.',
+  },
+  'admin.shopify.connect': {
+    access: 'admin',
+    permission: 'admin:operate',
+    description: 'Install or reconnect the workspace Shopify shop. Members cannot connect a shop.',
   },
 };
 

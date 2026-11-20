@@ -23,6 +23,13 @@ test.each(['/api/admin/outbox/process', '/api/admin/backfill', '/api/admin/schem
   }
 );
 
+test('Shopify webhooks reach the handler without a browser session', async () => {
+  const auth = Object.assign(jest.fn(async () => ({ userId: null })), { protect: jest.fn() });
+  expect(await handler(auth, { nextUrl: { pathname: '/api/webhooks/shopify' } })).toBeUndefined();
+  expect(auth).not.toHaveBeenCalled();
+  expect(auth.protect).not.toHaveBeenCalled();
+});
+
 test.each(['/api/orders', '/api/email-drafts', '/api/admin/schemes/issue/job-1'])(
   '%s still requires an authenticated interactive session',
   async pathname => {

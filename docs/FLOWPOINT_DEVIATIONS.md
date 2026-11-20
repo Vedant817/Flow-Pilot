@@ -12,7 +12,9 @@ with an additive change. Every deviation is recorded here.
 | §11 folder layout | App root is the repository root, not `flow-pilot/`; models live in `models/`, tests in `__tests__/` | Matches the current checkout layout. |
 | §3 navigation, §12 M3 graveyard | Legacy nav is not removed yet | Item to be done as a separate verified step once Flow Point screens exist. Removing it now would leave no functional product. |
 | §7.7 Stripe billing | Not implemented yet; spec's Stripe Checkout conflicts with public Shopify App Store billing rules | Distribution decision must be made and recorded before billing code (see final enterprise review). |
-| §5 Shopify sync via Inngest | Not implemented yet; requires `INNGEST_*` credentials and a test shop | Will be implemented with mocked contract tests first, then certified against a real test store. |
+| §5.5 Shopify sync via Inngest | OAuth and webhooks enqueue `shopify_jobs` documents and do not call Inngest | `INNGEST_*` is not configured. The route still performs no product/order sync inline. |
+| §16 `TOKEN_ENCRYPTION_KEY` | Falls back to `INTEGRATION_ENCRYPTION_KEY` when the Shopify key is unset | That key is already the workspace secret for encrypted integration credentials. |
+| §5.4 webhook processing | `app/uninstalled` revokes the stored token in the webhook handler after HMAC verification | No worker is running yet. Leaving the token queued would keep a disconnected shop's credential. |
 | §6 `inrAtRisk` naming | Keep the spec formula but label the metric "cost value exposed", not "recovered cash" | Click/export events do not prove cash recovery. |
 
 ## Verification boundary

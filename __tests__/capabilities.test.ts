@@ -34,6 +34,7 @@ describe('enterprise capability matrix', () => {
   test('public capabilities are reachable without a role', () => {
     expect(assertCapabilityForRole(undefined, 'public.trackOrder').allowed).toBe(true);
     expect(assertCapabilityForRole(undefined, 'public.gmailWebhook').allowed).toBe(true);
+    expect(assertCapabilityForRole(undefined, 'public.shopifyWebhook').allowed).toBe(true);
   });
 
   test('viewer cannot reach any workspace capability', () => {

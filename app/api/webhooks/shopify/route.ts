@@ -1,0 +1,65 @@
+import { NextRequest, NextResponse } from 'next/server';
+import dbConnect from '@/lib/mongodb';
+import {
+  claimWebhookReceipt, enqueueShopifyJob, orgIdForShop, releaseWebhookReceipt, revokeShopConnection,
+  type ShopifyDb,
+} from '@/lib/shopify/connection';
+import { verifyShopifyWebhookHmac } from '@/lib/shopify/crypto';
+import { PHASE0_WEBHOOK_TOPICS, normalizeShopDomain } from '@/lib/shopify/oauth';
+
+const TOPICS = new Set<string>(PHASE0_WEBHOOK_TOPICS);
+const MAX_BODY_BYTES = 1_000_000;
+
+function secret(): string {
+  return process.env.SHOPIFY_API_SECRET?.trim() ?? '';
+}
+
+export async function POST(req: NextRequest) {
+  const apiSecret = secret();
+  if (!apiSecret) {
+    return NextResponse.json({ error: 'Shopify webhook configuration is incomplete' }, { status: 503 });
+  }
+  const raw = Buffer.from(await req.arrayBuffer());
+  if (raw.length > MAX_BODY_BYTES) {
+    return NextResponse.json({ error: 'Payload too large' }, { status: 413 });
+  }
+  if (!verifyShopifyWebhookHmac(raw, req.headers.get('x-shopify-hmac-sha256'), apiSecret)) {
+    return NextResponse.json({ error: 'Invalid webhook signature' }, { status: 401 });
+  }
+
+  const shop = normalizeShopDomain(req.headers.get('x-shopify-shop-domain'));
+  const webhookId = req.headers.get('x-shopify-webhook-id')?.trim() ?? '';
+  const topic = req.headers.get('x-shopify-topic')?.trim() ?? '';
+  if (!shop || !webhookId || webhookId.length > 200 || !topic || topic.length > 120) {
+    return NextResponse.json({ error: 'Webhook identity is incomplete' }, { status: 400 });
+  }
+
+  try {
+    const conn = await dbConnect();
+    const db = conn.connection.db! as unknown as ShopifyDb;
+    if (topic === 'app/uninstalled') await revokeShopConnection(db, shop);
+    const claimed = await claimWebhookReceipt(db, { shopDomain: shop, webhookId, topic });
+    if (!claimed) return NextResponse.json({ ok: true });
+    if (topic !== 'app/uninstalled' && TOPICS.has(topic)) {
+      const orgId = await orgIdForShop(db, shop);
+      if (orgId) {
+        try {
+          await enqueueShopifyJob(db, {
+            orgId,
+            shopDomain: shop,
+            type: 'shopify/webhook.received',
+            topic,
+            webhookId,
+          });
+        } catch (error) {
+          await releaseWebhookReceipt(db, shop, webhookId);
+          throw error;
+        }
+      }
+    }
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    console.error('Shopify webhook failed', error instanceof Error ? error.name : 'UnknownError');
+    return NextResponse.json({ error: 'Webhook could not be recorded' }, { status: 500 });
+  }
+}

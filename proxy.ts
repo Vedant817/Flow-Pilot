@@ -7,6 +7,7 @@ const publicRoutes = createRouteMatcher([
     "/track-order(.*)",
     "/api/track-order(.*)",
     "/api/webhook/gmail(.*)",
+    "/api/webhooks/shopify(.*)",
     "/api/root(.*)"
 ]);
 
