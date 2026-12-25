@@ -15,6 +15,7 @@ export interface SchemeAnalytics {
   reactivationRateHoldout: number;
   revenueMinor: number;
   holdoutRevenueMinor: number;
+  holdoutUnverifiedOrders: number;
   scaledHoldoutRevenueMinor: number;
   discountCostMinor: number;
   incrementalRevenueMinor: number;
@@ -104,6 +105,7 @@ export async function getSchemeAnalytics(orgId: string): Promise<SchemeAnalytics
       .toArray();
     let holdoutOrders = 0;
     let holdoutRevenueMinor = 0;
+    let holdoutUnverifiedOrders = 0;
     for (const h of holdoutCoupons.slice(0, 100)) {
       const email = (h as any).emailNormalized;
       const issuedAt = (h as any).issuedAt ? new Date((h as any).issuedAt) : schemeCreated;
@@ -116,11 +118,12 @@ export async function getSchemeAnalytics(orgId: string): Promise<SchemeAnalytics
       if (docs.length > 0) holdoutOrders++;
       for (const doc of docs) {
         const pricing = (doc as any).pricing;
-        if (pricing) {
-          holdoutRevenueMinor += Number(pricing.finalMinor || 0) + Number(pricing.discountMinor || 0);
+        // Snapshot-only: unverified orders are counted, never estimated.
+        if (pricing && Number.isSafeInteger(pricing.finalMinor) && pricing.finalMinor >= 0 &&
+          (pricing.discountMinor == null || Number.isSafeInteger(pricing.discountMinor))) {
+          holdoutRevenueMinor += Number(pricing.finalMinor) + Number(pricing.discountMinor || 0);
         } else {
-          // fallback estimate 50 per line if no pricing snapshot
-          holdoutRevenueMinor += 5000;
+          holdoutUnverifiedOrders += 1;
         }
       }
     }
@@ -170,6 +173,7 @@ export async function getSchemeAnalytics(orgId: string): Promise<SchemeAnalytics
       reactivationRateHoldout: Math.round(reactivationRateHoldout * 10000) / 100,
       revenueMinor,
       holdoutRevenueMinor,
+      holdoutUnverifiedOrders,
       scaledHoldoutRevenueMinor,
       discountCostMinor,
       incrementalRevenueMinor,

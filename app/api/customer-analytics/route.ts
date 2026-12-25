@@ -3,15 +3,21 @@ interface OrderLean {
     date: string;
     name: string;
     email: string;
-    products?: Array<{ name: string; quantity: number }>;
+    status?: string;
+    pricing?: { finalMinor?: number; discountMinor?: number; currency?: string };
+    products?: Array<{ name: string; quantity: number; lineValueMinor?: number }>;
 }
 
 import { NextRequest, NextResponse } from "next/server";
 import dbConnect from "@/lib/mongodb";
 import { Order } from "@/models/Order";
 import { AuthorizationError, requireWorkspace } from "@/lib/auth";
+import { orderBookedMinor, summarizeBooked } from "@/lib/analytics/money";
 
 interface CustomerAnalytics {
+    currency: 'INR';
+    basis: 'booked_gross_snapshot';
+    coverage: { orders: number; verifiedOrders: number; unverifiedOrders: number; canceledOrders: number };
     orderTrends: {
         dates: string[];
         counts: number[];
@@ -41,8 +47,13 @@ export async function GET(request: NextRequest) {
             date: { $gte: sinceStr },
         }).limit(100_000).lean();
 
+        const coverage = summarizeBooked(orders as never).coverage;
+
         if (!orders.length) {
             return NextResponse.json({
+                currency: 'INR',
+                basis: 'booked_gross_snapshot',
+                coverage,
                 orderTrends: { dates: [], counts: [] },
                 frequentCustomers: { names: [], counts: [] },
                 topSpenders: { names: [], amounts: [] }
@@ -64,6 +75,9 @@ export async function GET(request: NextRequest) {
         const topSpenders = generateTopSpenders(orders);
 
         const result: CustomerAnalytics = {
+            currency: 'INR',
+            basis: 'booked_gross_snapshot',
+            coverage,
             orderTrends,
             frequentCustomers,
             topSpenders
@@ -135,14 +149,14 @@ function generateFrequentCustomers(orders: OrderLean[]) {
 function generateTopSpenders(orders: OrderLean[]) {
     const customerSpending = new Map<string, number>();
 
-    // Calculate spending per customer (based on number of products as proxy for spending)
+    // Verified booked snapshots only — quantity is never a currency proxy,
+    // and unverified/canceled orders contribute nothing (see coverage).
     orders.forEach(order => {
+        if (order.status === 'canceled') return;
+        const booked = orderBookedMinor(order as never);
+        if (booked === null) return;
         const customerName = order.name || 'Unknown';
-        const totalProducts = order.products?.reduce((sum: number, product) => sum + (product.quantity || 0), 0) || 0;
-        // Using product count * 100 as proxy for spending amount
-        const estimatedSpending = totalProducts * 100;
-        
-        customerSpending.set(customerName, (customerSpending.get(customerName) || 0) + estimatedSpending);
+        customerSpending.set(customerName, (customerSpending.get(customerName) || 0) + booked / 100);
     });
 
     // Sort by spending and take top 10

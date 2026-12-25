@@ -94,8 +94,10 @@ export function computeEligibilityDetails(signal: any, scheme: IPromotionScheme)
 }
 
 export function estimateDiscountForScheme(scheme: IPromotionScheme, signal: any): number {
-  // Estimate order value from signal monetaryValueMinor / frequency
-  const avgOrderValue = signal.frequency > 0 ? Math.round(signal.monetaryValueMinor / signal.frequency) : 50000;
+  // Average from verified snapshot monetary only; no invented fallback value.
+  const avgOrderValue = signal.frequency > 0 && signal.monetaryValueMinor > 0
+    ? Math.round(signal.monetaryValueMinor / signal.frequency)
+    : 0;
   return computeDiscount(
     {
       benefitType: scheme.benefitType,

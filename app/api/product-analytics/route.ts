@@ -4,7 +4,9 @@ interface OrderLean {
     date: string;
     name: string;
     email: string;
-    products?: Array<{ name: string; quantity: number }>;
+    status?: string;
+    pricing?: { finalMinor?: number; discountMinor?: number; currency?: string };
+    products?: Array<{ name: string; quantity: number; lineValueMinor?: number }>;
 }
 
 interface InventoryLean {
@@ -19,10 +21,19 @@ interface InventoryLean {
 import { NextRequest, NextResponse } from "next/server";
 import dbConnect from "@/lib/mongodb";
 import { Order } from "@/models/Order";
-import { Inventory } from "@/models/Inventory";
 import { AuthorizationError, requireWorkspace } from "@/lib/auth";
+import { orderBookedMinor, summarizeBooked, summarizeProductBooked } from "@/lib/analytics/money";
 
 interface ProductAnalytics {
+    currency: 'INR';
+    basis: 'booked_gross_snapshot';
+    coverage: {
+        orders: number;
+        verifiedOrders: number;
+        unverifiedOrders: number;
+        canceledOrders: number;
+        unverifiedLines: number;
+    };
     productSales: {
         labels: string[];
         datasets: Array<{
@@ -47,13 +58,17 @@ export async function GET(request: NextRequest) {
         const days = Math.min(365, Math.max(1, parseInt(url.searchParams.get('days') || '30') || 30));
         const sinceStr = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
 
-        const [orders, inventory] = await Promise.all([
-            Order.find({ orgId: authCtx.orgId, date: { $gte: sinceStr } }).limit(100_000).lean(),
-            Inventory.find({ orgId: authCtx.orgId }).limit(20_000).lean(),
-        ]);
+        const orders = await Order.find({ orgId: authCtx.orgId, date: { $gte: sinceStr } }).limit(100_000).lean();
+
+        const summary = summarizeBooked(orders as never);
+        const { unverifiedLines } = summarizeProductBooked(orders as never);
+        const coverage = { ...summary.coverage, unverifiedLines };
 
         if (!orders.length) {
             return NextResponse.json({
+                currency: 'INR',
+                basis: 'booked_gross_snapshot',
+                coverage,
                 productSales: { labels: [], datasets: [] },
                 revenuePerDay: { dates: [], revenues: [] }
             });
@@ -64,13 +79,16 @@ export async function GET(request: NextRequest) {
         const startDate = new Date();
         startDate.setDate(endDate.getDate() - days);
 
-        // Generate product sales data
-        const productSales = generateProductSalesData(orders, inventory);
+        // Generate product sales data (snapshot values only; no catalog join)
+        const productSales = generateProductSalesData(orders);
         
-        // Generate revenue per day data
-        const revenuePerDay = generateRevenuePerDay(orders, inventory, startDate, endDate);
+        // Generate revenue per day data (verified booked snapshots only)
+        const revenuePerDay = generateRevenuePerDay(orders, startDate, endDate);
 
         const result: ProductAnalytics = {
+            currency: 'INR',
+            basis: 'booked_gross_snapshot',
+            coverage,
             productSales,
             revenuePerDay
         };
@@ -89,30 +107,16 @@ export async function GET(request: NextRequest) {
     }
 }
 
-function generateProductSalesData(orders: OrderLean[], inventory: InventoryLean[]) {
-    const productSales = new Map<string, number>();
-
-    // Create inventory price map for revenue calculation
-    const priceMap = new Map<string, number>();
-    inventory.forEach(item => {
-        priceMap.set(item.name, item.price || 0);
-    });
-
-    // Count product sales
-    orders.forEach(order => {
-        if (order.products && Array.isArray(order.products)) {
-            order.products.forEach((product) => {
-                if (product.name && typeof product.quantity === 'number') {
-                    const currentSales = productSales.get(product.name) || 0;
-                    productSales.set(product.name, currentSales + product.quantity);
-                }
-            });
-        }
-    });
+function generateProductSalesData(orders: OrderLean[]) {
+    // Units and booked revenue both come from order snapshots. Lines without
+    // a value snapshot contribute units only; their revenue stays uncounted
+    // and is reported via coverage.unverifiedLines.
+    const { byProduct } = summarizeProductBooked(orders as never);
+    const productSales = new Map<string, { units: number; bookedMinor: number }>(byProduct);
 
     // Sort products by sales volume and take top 10 and bottom 5
     const sortedProducts = Array.from(productSales.entries())
-        .sort(([, a], [, b]) => b - a);
+        .sort(([, a], [, b]) => b.units - a.units);
 
     const topProducts = sortedProducts.slice(0, 10);
     const bottomProducts = sortedProducts.slice(-5).reverse();
@@ -121,13 +125,8 @@ function generateProductSalesData(orders: OrderLean[], inventory: InventoryLean[
     const allProductsForChart = [...topProducts, ...bottomProducts];
     
     const labels = allProductsForChart.map(([name]) => name.length > 20 ? name.substring(0, 17) + '...' : name);
-    const salesData = allProductsForChart.map(([, quantity]) => quantity);
-    
-    // Generate revenue data (quantity * price)
-    const revenueData = allProductsForChart.map(([name, quantity]) => {
-        const price = priceMap.get(name) || 50; // Default price if not found
-        return quantity * price;
-    });
+    const salesData = allProductsForChart.map(([, v]) => v.units);
+    const revenueData = allProductsForChart.map(([, v]) => v.bookedMinor / 100);
 
     return {
         labels,
@@ -146,14 +145,8 @@ function generateProductSalesData(orders: OrderLean[], inventory: InventoryLean[
     };
 }
 
-function generateRevenuePerDay(orders: OrderLean[], inventory: InventoryLean[], startDate: Date, endDate: Date) {
+function generateRevenuePerDay(orders: OrderLean[], startDate: Date, endDate: Date) {
     const dateMap = new Map<string, number>();
-    
-    // Create inventory price map
-    const priceMap = new Map<string, number>();
-    inventory.forEach(item => {
-        priceMap.set(item.name, item.price || 0);
-    });
 
     // Initialize all dates in range with 0
     const currentDate = new Date(startDate);
@@ -163,24 +156,15 @@ function generateRevenuePerDay(orders: OrderLean[], inventory: InventoryLean[], 
         currentDate.setDate(currentDate.getDate() + 1);
     }
 
-    // Calculate revenue by date
+    // Calculate verified booked revenue by date (snapshot only; unverified
+    // and canceled orders contribute nothing and are counted in coverage).
     orders.forEach(order => {
         const orderDate = new Date(order.date);
         if (orderDate >= startDate && orderDate <= endDate) {
             const dateStr = orderDate.toISOString().split('T')[0];
-            
-            // Calculate order total revenue
-            let orderRevenue = 0;
-            if (order.products && Array.isArray(order.products)) {
-                order.products.forEach((product) => {
-                    if (product.name && typeof product.quantity === 'number') {
-                        const price = priceMap.get(product.name) || 50; // Default price
-                        orderRevenue += product.quantity * price;
-                    }
-                });
-            }
-            
-            dateMap.set(dateStr, (dateMap.get(dateStr) || 0) + orderRevenue);
+            const booked = order.status === 'canceled' ? null : orderBookedMinor(order as never);
+            if (booked === null) return;
+            dateMap.set(dateStr, (dateMap.get(dateStr) || 0) + booked / 100);
         }
     });
 

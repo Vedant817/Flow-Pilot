@@ -143,7 +143,11 @@ export interface CustomerSignalInput {
   email: string;
   emailNormalized: string;
   name: string;
-  orders: Array<{ orderedAt: Date; date: string; time: string; products: Array<{ quantity: number; unitPrice?: number; nameKey?: string }> }>;
+  orders: Array<{
+    orderedAt: Date; date: string; time: string;
+    pricing?: { finalMinor?: number; discountMinor?: number; currency?: string };
+    products: Array<{ quantity: number; unitPrice?: number; unitPriceMinor?: number; lineValueMinor?: number; nameKey?: string }>;
+  }>;
   priceEstimated?: boolean;
 }
 
@@ -209,16 +213,32 @@ export function computeSignals(
   let priceEstimated = false;
   for (const o of ordersSorted) {
     for (const p of o.products || []) {
-      const qty = Number(p.quantity) || 0;
-      monetaryUnits += qty;
-      const unitPrice = p.unitPrice;
-      if (unitPrice != null && Number.isFinite(unitPrice)) {
-        monetaryValueMinor += Math.round(qty * unitPrice * 100);
-      } else {
-        monetaryValueMinor += qty * 50 * 100;
-        priceEstimated = true;
-      }
+      monetaryUnits += Number(p.quantity) || 0;
     }
+    // Snapshot-only monetary value: order pricing snapshot first, then
+    // per-line snapshots. Unverified orders contribute units only and mark
+    // the signal estimated — no unit price is ever invented.
+    const pricing = o.pricing;
+    if (pricing && (pricing.currency == null || pricing.currency === 'INR') &&
+      Number.isSafeInteger(pricing.finalMinor) && (pricing.finalMinor as number) >= 0) {
+      monetaryValueMinor += (pricing.finalMinor as number) + (Number.isSafeInteger(pricing.discountMinor) ? (pricing.discountMinor as number) : 0);
+      continue;
+    }
+    const lines = o.products || [];
+    if (lines.length > 0 && lines.every((p) => Number.isSafeInteger(p.lineValueMinor))) {
+      monetaryValueMinor += lines.reduce((sum, p) => sum + (p.lineValueMinor as number), 0);
+      continue;
+    }
+    if (lines.length > 0 && lines.every((p) =>
+      Number.isSafeInteger(p.unitPriceMinor) || (p.unitPrice != null && Number.isFinite(p.unitPrice)))) {
+      for (const p of lines) {
+        monetaryValueMinor += Number.isSafeInteger(p.unitPriceMinor)
+          ? (p.unitPriceMinor as number) * (Number(p.quantity) || 0)
+          : Math.round((Number(p.quantity) || 0) * (p.unitPrice as number) * 100);
+      }
+      continue;
+    }
+    priceEstimated = true;
   }
 
   const frequency = ordersSorted.length;

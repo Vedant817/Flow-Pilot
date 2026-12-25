@@ -249,7 +249,9 @@ export async function GET(request: NextRequest) {
             abcAnalysis
         );
 
-        const result: DeadstockReportResult = {
+        const result: DeadstockReportResult & { currency: string; basis: string } = {
+            currency: 'INR',
+            basis: 'current_catalog_stock_value_not_booked_revenue',
             deadstock_report: {
                 executive_summary: executiveSummary,
                 category_breakdown: categoryBreakdown,

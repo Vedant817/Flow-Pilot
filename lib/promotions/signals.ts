@@ -35,7 +35,7 @@ export async function rebuildCustomerSignalsForOrg(orgId: string): Promise<{ tot
         ],
         status: { $ne: 'canceled' },
       })
-      .project({ name: 1, emailNormalized: 1, email: 1, date: 1, time: 1, orderedAt: 1, products: 1 })
+      .project({ name: 1, emailNormalized: 1, email: 1, date: 1, time: 1, orderedAt: 1, products: 1, pricing: 1 })
       .sort({ orderedAt: 1, date: 1 })
       .limit(2000)
       .toArray();
@@ -46,6 +46,7 @@ export async function rebuildCustomerSignalsForOrg(orgId: string): Promise<{ tot
       date: o.date,
       time: o.time,
       products: o.products || [],
+      pricing: o.pricing,
     }));
     const sig = computeSignals(
       {
@@ -121,7 +122,7 @@ export async function refreshCustomerSignalForEmail(emailNormalized: string, org
       ],
       status: { $ne: 'canceled' },
     })
-    .project({ name: 1, emailNormalized: 1, email: 1, date: 1, time: 1, orderedAt: 1, products: 1 })
+    .project({ name: 1, emailNormalized: 1, email: 1, date: 1, time: 1, orderedAt: 1, products: 1, pricing: 1 })
     .sort({ orderedAt: 1, date: 1 })
     .limit(2000)
     .toArray();
@@ -135,6 +136,7 @@ export async function refreshCustomerSignalForEmail(emailNormalized: string, org
     date: o.date,
     time: o.time,
     products: o.products || [],
+    pricing: o.pricing,
   }));
   const sig = computeSignals(
     { orgId, email: normalized, emailNormalized: normalized, name, orders: normalizedOrders },

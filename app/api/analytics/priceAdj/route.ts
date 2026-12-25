@@ -198,6 +198,8 @@ export async function GET() {
         }));
 
         return NextResponse.json({
+            currency: 'INR',
+            basis: 'current_catalog_price_estimate_not_booked',
             "Pricing Suggestions": {
                 pricing_recommendations: formattedRecommendations,
                 analysis_date: new Date().toISOString(),

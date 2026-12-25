@@ -182,7 +182,9 @@ export async function GET(request: NextRequest) {
         mediumRiskItems.sort(sortByPotentialLoss);
         lowRiskItems.sort(sortByPotentialLoss);
 
-        const result: DeadstockAnalysisResult = {
+        const result: DeadstockAnalysisResult & { currency: string; basis: string } = {
+            currency: 'INR',
+            basis: 'current_catalog_stock_value_not_booked_revenue',
             deadstock_analysis: {
                 critical_deadstock: criticalDeadstock,
                 high_risk_items: highRiskItems,

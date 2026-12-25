@@ -318,6 +318,18 @@ Code passing unit tests/build/CI is not live-service or production certification
   - Distinguish lifetime new customers from single-order customers in a period.
   - **Acceptance:** repricing/renaming today's SKU cannot change a historical
     invoice; return credits affect the correct posting period; no ₹50 fallback.
+  - **Slice landed:** shared snapshot-money rules in `lib/analytics/money.ts`
+    (verified booked gross from `pricing.finalMinor`/`lineValueMinor` only,
+    canceled excluded, unverified counted in coverage). Product analytics no
+    longer joins today's catalog prices (₹50 fallback deleted); customer
+    top-spenders no longer use quantity×100; promotion holdout revenue no
+    longer estimates ₹50/line; RFM signals value only snapshot-priced orders
+    (unverified orders contribute units and set `priceEstimated`); discount
+    estimates no longer default to ₹500. Deadstock/price-adjustment responses
+    are explicitly labeled current-catalog estimates, never booked revenue.
+    Verified by `__tests__/money-consistency.test.ts`. Remaining: credit
+    posting-period treatment in every rollup and lifetime-vs-period customer
+    distinction in customer analytics.
 
 ### 11. Forecast, drift and replenishment certification
 
