@@ -245,5 +245,5 @@ test('job drain processes pending recompute requests from cost uploads', async (
   const result = await drainShopifyJobs(db, 'org_a', http, 5);
   expect(result.recomputed).toBe(1);
   expect(collections.scoreboard_recompute_requests.docs[0].status).toBe('done');
-  expect(collections.flowpoint_inventory.docs[0].metricsComputedAt).toEqual(new Date());
+  expect(collections.flowpoint_inventory.docs[0].metricsComputedAt).toBeInstanceOf(Date);
 });

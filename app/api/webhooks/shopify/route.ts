@@ -8,6 +8,16 @@ import { verifyShopifyWebhookHmac } from '@/lib/shopify/crypto';
 import { PHASE0_WEBHOOK_TOPICS, normalizeShopDomain } from '@/lib/shopify/oauth';
 
 const TOPICS = new Set<string>(PHASE0_WEBHOOK_TOPICS);
+/** Mandatory App Store privacy topics; customer topics ack without a job. */
+const CUSTOMER_TOPICS = new Set(['customers/data_request', 'customers/redact']);
+const ORG_DATA_COLLECTIONS = [
+  'flowpoint_inventory',
+  'flowpoint_orders',
+  'action_events',
+  'sync_cursors',
+  'shopify_jobs',
+  'scoreboard_recompute_requests',
+] as const;
 const MAX_BODY_BYTES = 1_000_000;
 
 function secret(): string {
@@ -58,6 +68,22 @@ export async function POST(req: NextRequest) {
     if (topic === 'app/uninstalled') await revokeShopConnection(db, shop);
     const claimed = await claimWebhookReceipt(db, { shopDomain: shop, webhookId, topic });
     if (!claimed) return NextResponse.json({ ok: true });
+    // Flow Point stores no customer PII (thin orders only), so customer
+    // privacy topics are receipted and acknowledged without a sync job.
+    if (CUSTOMER_TOPICS.has(topic)) return NextResponse.json({ ok: true });
+    if (topic === 'shop/redact') {
+      const native = conn.connection.db!;
+      const connection = await native.collection('shop_connections').findOne({ shopDomain: shop });
+      const orgId = typeof connection?.orgId === 'string' ? connection.orgId : null;
+      if (orgId) {
+        for (const name of ORG_DATA_COLLECTIONS) {
+          await native.collection(name).deleteMany({ orgId });
+        }
+        await native.collection('oauth_states').deleteMany({ orgId, shopDomain: shop });
+      }
+      await native.collection('shop_connections').deleteMany({ shopDomain: shop });
+      return NextResponse.json({ ok: true });
+    }
     if (topic !== 'app/uninstalled' && TOPICS.has(topic)) {
       const orgId = await orgIdForShop(db, shop);
       if (orgId) {

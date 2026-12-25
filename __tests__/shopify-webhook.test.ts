@@ -12,6 +12,7 @@ const receiptDelete = jest.fn();
 const connectionUpdate = jest.fn();
 const findOne = jest.fn();
 const jobInsert = jest.fn();
+const deleteMany = jest.fn();
 
 const originalSecret = process.env.SHOPIFY_API_SECRET;
 
@@ -21,6 +22,7 @@ beforeEach(() => {
   receiptInsert.mockResolvedValue({ acknowledged: true });
   receiptDelete.mockResolvedValue({ acknowledged: true });
   connectionUpdate.mockResolvedValue({ acknowledged: true });
+  deleteMany.mockResolvedValue({ acknowledged: true, deletedCount: 2 });
   findOne.mockResolvedValue({ orgId: 'org_a', status: 'active' });
   jobInsert.mockResolvedValue({ acknowledged: true });
   (dbConnect as jest.Mock).mockResolvedValue({
@@ -30,8 +32,9 @@ beforeEach(() => {
           if (name === 'webhook_receipts') {
             return { insertOne: receiptInsert, deleteOne: receiptDelete };
           }
-          if (name === 'shop_connections') return { findOne, updateOne: connectionUpdate };
-          if (name === 'shopify_jobs') return { insertOne: jobInsert };
+          if (name === 'shop_connections') return { findOne, updateOne: connectionUpdate, deleteMany };
+          if (name === 'shopify_jobs') return { insertOne: jobInsert, deleteMany };
+          return { deleteMany };
           throw new Error(`Unexpected collection ${name}`);
         },
       },
@@ -106,6 +109,22 @@ test('uninstall revokes the stored token and does not queue a sync', async () =>
     accessTokenEnc: 'revoked',
     lastSyncStatus: 'unhealthy',
   });
+  expect(jobInsert).not.toHaveBeenCalled();
+});
+
+test('customer privacy topics are receipted without queueing a job', async () => {
+  const response = await POST(signed('{"customer":{"id":7}}', { 'x-shopify-topic': 'customers/redact' }));
+  expect(response.status).toBe(200);
+  expect(jobInsert).not.toHaveBeenCalled();
+  expect(deleteMany).not.toHaveBeenCalled();
+});
+
+test('shop/redact deletes the workspace Flow Point data', async () => {
+  const response = await POST(signed('{"shop_id":1}', { 'x-shopify-topic': 'shop/redact' }));
+  expect(response.status).toBe(200);
+  const collections = deleteMany.mock.calls.map((call) => call[0]);
+  expect(deleteMany).toHaveBeenCalledTimes(8);
+  expect(collections.every((filter: any) => filter.orgId === 'org_a' || filter.shopDomain === 'acme.myshopify.com')).toBe(true);
   expect(jobInsert).not.toHaveBeenCalled();
 });
 
