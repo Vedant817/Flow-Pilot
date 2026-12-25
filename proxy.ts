@@ -9,6 +9,7 @@ const publicRoutes = createRouteMatcher([
     "/api/webhook/gmail(.*)",
     "/api/webhooks/shopify(.*)",
     "/api/webhooks/stripe(.*)",
+    "/api/webhooks/carrier(.*)",
     "/api/root(.*)"
 ]);
 
@@ -21,6 +22,7 @@ const serviceRoutes = createRouteMatcher([
     "/api/admin/schemes/expire",
     "/api/admin/schemes/issue",
     "/api/admin/shopify/process",
+    "/api/admin/carrier/process",
     "/api/admin/signals/rebuild",
 ]);
 

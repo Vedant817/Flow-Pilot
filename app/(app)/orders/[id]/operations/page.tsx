@@ -32,6 +32,12 @@ function Operations({ id }: { id: string }) {
   const [targetId, setTargetId] = useState('');
   const [note, setNote] = useState('');
   const [disposition, setDisposition] = useState('restock');
+  const [dropName, setDropName] = useState('');
+  const [dropPhone, setDropPhone] = useState('');
+  const [dropLine1, setDropLine1] = useState('');
+  const [dropCity, setDropCity] = useState('');
+  const [dropPin, setDropPin] = useState('');
+  const [weightKg, setWeightKg] = useState('');
   const [pending, setPending] = useState(false);
   const [intent, setIntent] = useState<{ key: string; body: string } | null>(null);
   useEffect(() => {
@@ -46,6 +52,10 @@ function Operations({ id }: { id: string }) {
     const body = JSON.stringify({
       action, carrier, trackingNumber, note, shipmentId: targetId, returnId: targetId,
       lines: [{ productId, quantity: Number(quantity), disposition }],
+      dropoff: action === 'shipment.create' && dropName.trim()
+        ? { name: dropName, phone: dropPhone, line1: dropLine1, city: dropCity, postalCode: dropPin || undefined, country: 'IN' }
+        : undefined,
+      parcel: weightKg ? { weightKg: Number(weightKg) } : undefined,
     });
     const current = intent ?? { key: crypto.randomUUID(), body };
     setIntent(current); setPending(true); setError(''); setNotice('');
@@ -66,7 +76,7 @@ function Operations({ id }: { id: string }) {
     ...(view.capabilities.dispatch ? ['shipment.create', 'return.receive'] : []),
     ...(view.capabilities.allocate ? ['order.allocate'] : []),
     ...(view.capabilities.cancelUnfulfilled ? ['order.cancel_unfulfilled'] : []),
-    ...(view.capabilities.requestReturn ? ['shipment.deliver', 'return.request'] : []),
+    ...(view.capabilities.requestReturn ? ['shipment.deliver', 'return.request', 'shipment.rotate_tracking_link'] : []),
     ...(view.capabilities.approveReturn ? ['return.authorize', 'return.reject'] : []),
   ];
   return <section className="mx-auto max-w-5xl space-y-5 p-4 md:p-8">
@@ -92,9 +102,16 @@ function Operations({ id }: { id: string }) {
         {action === 'shipment.create' && <>
           <label>Carrier<input value={carrier} maxLength={80} required onChange={event => setCarrier(event.target.value)} className="block w-full rounded border border-border bg-background p-2" /></label>
           <label>Tracking reference<input value={trackingNumber} maxLength={160} required onChange={event => setTracking(event.target.value)} className="block w-full rounded border border-border bg-background p-2" /></label>
+          <label>Recipient name<input value={dropName} maxLength={120} onChange={event => setDropName(event.target.value)} className="block w-full rounded border border-border bg-background p-2" /></label>
+          <label>Recipient phone<input value={dropPhone} maxLength={24} onChange={event => setDropPhone(event.target.value)} className="block w-full rounded border border-border bg-background p-2" /></label>
+          <label>Address line 1<input value={dropLine1} maxLength={200} onChange={event => setDropLine1(event.target.value)} className="block w-full rounded border border-border bg-background p-2" /></label>
+          <label>City<input value={dropCity} maxLength={80} onChange={event => setDropCity(event.target.value)} className="block w-full rounded border border-border bg-background p-2" /></label>
+          <label>PIN code<input value={dropPin} maxLength={12} inputMode="numeric" onChange={event => setDropPin(event.target.value)} className="block w-full rounded border border-border bg-background p-2" /></label>
+          <label>Weight (kg, optional)<input type="number" min="0" step="0.1" value={weightKg} onChange={event => setWeightKg(event.target.value)} className="block w-full rounded border border-border bg-background p-2" /></label>
         </>}
+        {action === 'shipment.rotate_tracking_link' && <p className="text-sm md:col-span-2">Issues a new public tracking link. The old link stops working; the new link is shown once — share it with the customer.</p>}
         {action === 'order.cancel_unfulfilled' && <p className="text-sm md:col-span-2">Cancels every unfulfilled unit on this order and releases its reservations. Shipped units are not touched.</p>}
-        {!['shipment.create', 'return.request', 'order.allocate', 'order.cancel_unfulfilled'].includes(action) && <label>Shipment or return ID
+        {!['shipment.create', 'return.request', 'order.allocate', 'order.cancel_unfulfilled', 'shipment.rotate_tracking_link'].includes(action) && <label>Shipment or return ID
           <input value={targetId} required onChange={event => setTargetId(event.target.value)} className="block w-full rounded border border-border bg-background p-2" /></label>}
         {action === 'return.receive' && <label>Inspection disposition<select value={disposition} onChange={event => setDisposition(event.target.value)}
           className="block w-full rounded border border-border bg-background p-2"><option value="restock">Resalable — restock</option><option value="damaged">Damaged — quarantine</option></select></label>}

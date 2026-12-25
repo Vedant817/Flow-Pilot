@@ -4,6 +4,10 @@
     {
       "path": "/api/admin/shopify/process",
       "schedule": "0 */6 * * *"
+    },
+    {
+      "path": "/api/admin/carrier/process",
+      "schedule": "0 */6 * * *"
     }
   ]
 }

@@ -8,7 +8,7 @@ import { Shipment } from '@/models/Shipment';
 import { ReturnAuthorization } from '@/models/ReturnAuthorization';
 import { StockConflict } from '@/lib/inventory/ledger';
 import { resolveIdempotencyKey, IdempotencyError } from '@/lib/orders/idempotency';
-import { createShipment, markShipmentDelivered, requestReturn, decideReturn, receiveReturn, allocateOrder, cancelUnfulfilled } from '@/lib/orders/operations';
+import { createShipment, markShipmentDelivered, requestReturn, decideReturn, receiveReturn, allocateOrder, cancelUnfulfilled, rotateTrackingLink } from '@/lib/orders/operations';
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -49,7 +49,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     switch (body.action) {
       case 'shipment.create':
         await requirePermission('orders:write'); await requirePermission('inventory:write');
-        result = await createShipment(actor, id, { lines: body.lines, carrier: body.carrier, trackingNumber: body.trackingNumber, key: key() }); break;
+        result = await createShipment(actor, id, { lines: body.lines, carrier: body.carrier, trackingNumber: body.trackingNumber, key: key(), dropoff: body.dropoff, parcel: body.parcel, carrierRef: body.carrierRef }); break;
+      case 'shipment.rotate_tracking_link':
+        await requirePermission('orders:write');
+        result = await rotateTrackingLink(actor, id, { key: key() }); break;
       case 'shipment.deliver':
         await requirePermission('orders:write');
         result = await markShipmentDelivered(actor, id, body.shipmentId, body.note); break;

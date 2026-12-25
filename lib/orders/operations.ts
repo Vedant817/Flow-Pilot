@@ -11,6 +11,10 @@ import { fulfillmentStatus, planAllocation } from './fulfillment';
 import { Inventory } from '@/models/Inventory';
 import { creditForReturnedUnits } from './credits';
 import { allowedOrderTransitions } from './lifecycle';
+import { validateDropoffAddress, validateParcel, type DropoffAddress, type ParcelMetadata } from '@/lib/carriers/address';
+import { enqueueLabelJob } from '@/lib/carriers/jobs';
+import { enqueueNotification } from '@/lib/notifications/jobs';
+import { createTrackingCredential } from '@/lib/order-tracking';
 import { hasPermission, type AppRole, type Permission } from '@/lib/authorization';
 
 export type OperationActor = Readonly<{ orgId: string; userId: string; role: AppRole }>;
@@ -61,7 +65,7 @@ async function lockOrder(actor: OperationActor, orderId: string, session: Client
   if (locked.modifiedCount !== 1) throw new StockConflict('Order changed; reload before retrying');
   return order;
 }
-async function timeline(actor: OperationActor, orderId: string, type: 'shipment.created' | 'shipment.delivered' | 'return.requested' | 'return.authorized' | 'return.rejected' | 'return.received' | 'allocation.completed' | 'order.partially_cancelled', reason: string, session: ClientSession) {
+async function timeline(actor: OperationActor, orderId: string, type: 'shipment.created' | 'shipment.delivered' | 'return.requested' | 'return.authorized' | 'return.rejected' | 'return.received' | 'allocation.completed' | 'order.partially_cancelled' | 'tracking_link.rotated', reason: string, session: ClientSession) {
   const order = await Order.findOne({ _id: orderId, orgId: actor.orgId }).session(session);
   if (!order) throw new StockConflict('Order not found', 404);
   await OrderEvent.create([{ orgId: actor.orgId, orderId, actorId: actor.userId, type, toStatus: order.status, reason: reason.slice(0, 500) }], { session });
@@ -69,18 +73,27 @@ async function timeline(actor: OperationActor, orderId: string, type: 'shipment.
 
 export async function createShipment(actor: OperationActor, orderId: string, input: {
   lines: OperationLine[]; carrier: string; trackingNumber: string; key: string;
+  dropoff?: unknown; parcel?: unknown; carrierRef?: string;
 }) {
   capability(actor, 'orders:write', 'inventory:write');
   validateOperationLines(input.lines); requiredText(input.carrier, 'carrier', 80);
   requiredText(input.trackingNumber, 'tracking reference', 160); requireKey(input.key);
-  const requestHash = hash({ orderId, lines: input.lines, carrier: input.carrier.trim(), trackingNumber: input.trackingNumber.trim() });
+  const dropoff = input.dropoff === undefined ? undefined : validateDropoffAddress(input.dropoff);
+  const parcel = validateParcel(input.parcel);
+  if (input.carrierRef != null && (typeof input.carrierRef !== 'string' || input.carrierRef.length > 120)) {
+    throw new StockConflict('Invalid carrier reference', 400);
+  }
+  const requestHash = hash({
+    orderId, lines: input.lines, carrier: input.carrier.trim(), trackingNumber: input.trackingNumber.trim(),
+    dropoff, parcel, carrierRef: input.carrierRef,
+  });
   return transaction(async session => {
     const existing = await Shipment.findOne({ orgId: actor.orgId, requestKey: input.key }).session(session);
     if (existing) {
       if (existing.requestHash !== requestHash) throw new StockConflict('Shipment key has a different intent');
       return { shipment: existing.toObject(), dedup: true };
     }
-    await lockOrder(actor, orderId, session);
+    const order = await lockOrder(actor, orderId, session);
     for (const line of input.lines) await executeStockCommand({
       orgId: actor.orgId, actorId: actor.userId, orderId, productId: line.productId,
       kind: 'fulfill', units: line.quantity, reason: `Dispatch via ${input.carrier.trim()}`,
@@ -90,7 +103,28 @@ export async function createShipment(actor: OperationActor, orderId: string, inp
       orgId: actor.orgId, orderId, requestKey: input.key, requestHash,
       lines: input.lines, carrier: input.carrier.trim(), trackingNumber: input.trackingNumber.trim(),
       status: 'shipped', shippedAt: new Date(), createdBy: actor.userId,
+      ...(dropoff ? { dropoff } : {}),
+      ...(Object.keys(parcel).length ? { parcel } : {}),
+      ...(input.carrierRef ? { carrierRef: input.carrierRef } : {}),
     }], { session });
+    // Label creation and customer notification are durable jobs processed
+    // outside this transaction; both carry idempotency keys.
+    await enqueueLabelJob(mongoose.connection.db! as never, {
+      orgId: actor.orgId,
+      shipmentId: String(shipment._id),
+      requestKey: stockKey('label', input.key, 'label'),
+      session,
+    });
+    await enqueueNotification(mongoose.connection.db! as never, {
+      orgId: actor.orgId,
+      orderId,
+      recipient: String((order as Record<string, any>).email ?? ''),
+      template: 'order_shipped',
+      shipmentId: String(shipment._id),
+      trackingNumber: input.trackingNumber.trim(),
+      optedOut: (order as Record<string, any>).emailNotificationOptOut === true,
+      session,
+    });
     await timeline(actor, orderId, 'shipment.created', `Shipment ${shipment._id}`, session);
     return { shipment: shipment.toObject(), dedup: false };
   });
@@ -105,9 +139,21 @@ export async function markShipmentDelivered(actor: OperationActor, orderId: stri
       if (existing.deliveryProof !== proof.trim()) throw new StockConflict('Delivery has different recorded proof');
       return { shipment: existing.toObject(), dedup: true };
     }
-    const updated = await Shipment.findOneAndUpdate({ _id: shipmentId, orgId: actor.orgId, orderId, status: 'shipped' },
+    const updated = await Shipment.findOneAndUpdate(
+      { _id: shipmentId, orgId: actor.orgId, orderId, status: { $in: ['label_created', 'shipped', 'out_for_delivery', 'attempted', 'exception'] } },
       { $set: { status: 'delivered', deliveredAt: new Date(), deliveryProof: proof.trim() } }, { session, new: true });
     if (!updated) throw new StockConflict('Shipment not found or already delivered');
+    const deliveredOrder = await Order.findOne({ _id: orderId, orgId: actor.orgId }).session(session);
+    await enqueueNotification(mongoose.connection.db! as never, {
+      orgId: actor.orgId,
+      orderId,
+      recipient: String((deliveredOrder as Record<string, any> | null)?.email ?? ''),
+      template: 'order_delivered',
+      shipmentId: String(shipmentId),
+      trackingNumber: String((updated as Record<string, any>).trackingNumber ?? ''),
+      optedOut: (deliveredOrder as Record<string, any> | null)?.emailNotificationOptOut === true,
+      session,
+    });
     await timeline(actor, orderId, 'shipment.delivered', proof.trim(), session);
     return { shipment: updated.toObject() };
   });
@@ -434,5 +480,39 @@ export async function cancelUnfulfilled(actor: OperationActor, orderId: string, 
     } as never, { session });
     await timeline(actor, orderId, 'order.partially_cancelled', input.reason.trim(), session);
     return summary;
+  });
+}
+
+/**
+ * Rotate the public tracking link for an order. Only the token hash is
+ * stored; the bearer URL is returned once to the authorized requester.
+ * A repeated idempotency key never re-issues (the raw token is gone).
+ */
+export async function rotateTrackingLink(actor: OperationActor, orderId: string, input: { key: string }) {
+  capability(actor, 'orders:write');
+  requireKey(input.key);
+  const requestHash = hash({ orderId });
+  return transaction(async session => {
+    const db = mongoose.connection.db!;
+    const rotations = db.collection('tracking_link_rotations');
+    const existing = await rotations.findOne({ orgId: actor.orgId, requestKey: input.key }, { session });
+    if (existing) {
+      if (existing.requestHash !== requestHash) throw new StockConflict('Tracking rotation key has a different intent');
+      return { dedup: true, trackingPath: null as string | null };
+    }
+    if (!mongoose.isValidObjectId(orderId)) throw new StockConflict('Invalid order ID', 400);
+    await lockOrder(actor, orderId, session);
+    const credential = createTrackingCredential();
+    await Order.updateOne(
+      { _id: orderId, orgId: actor.orgId },
+      { $set: { trackingTokenHash: credential.tokenHash } },
+      { session },
+    );
+    await rotations.insertOne({
+      orgId: actor.orgId, orderId, requestKey: input.key, requestHash,
+      tokenHash: credential.tokenHash, rotatedBy: actor.userId, createdAt: new Date(),
+    } as never, { session });
+    await timeline(actor, orderId, 'tracking_link.rotated', 'Public tracking link rotated', session);
+    return { dedup: false, trackingPath: `/track-order/${credential.token}` };
   });
 }

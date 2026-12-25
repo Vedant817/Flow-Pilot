@@ -74,9 +74,11 @@ export type CapabilityId =
   | 'public.gmailWebhook'
   | 'public.shopifyWebhook'
   | 'public.stripeWebhook'
+  | 'public.carrierWebhook'
   | 'service.outbox'
   | 'service.couponExpiry'
   | 'service.shopifySync'
+  | 'service.carrierProcess'
   | 'service.schemeIssue'
   | 'service.signalRebuild'
   | 'service.backfill'
@@ -134,6 +136,10 @@ export const CAPABILITIES: Readonly<Record<CapabilityId, CapabilityDefinition>> 
     access: 'public',
     description: 'Stripe webhook ingress. Authenticity is the endpoint signing secret.',
   },
+  'public.carrierWebhook': {
+    access: 'public',
+    description: 'Carrier tracking webhook ingress. Authenticity is the carrier HMAC secret.',
+  },
   'service.outbox': {
     access: 'service',
     permission: 'admin:operate',
@@ -143,6 +149,11 @@ export const CAPABILITIES: Readonly<Record<CapabilityId, CapabilityDefinition>> 
     access: 'service',
     permission: 'admin:operate',
     description: 'Expire issued coupons and lapsed schemes (maintenance actor).',
+  },
+  'service.carrierProcess': {
+    access: 'service',
+    permission: 'admin:operate',
+    description: 'Drain carrier label and customer notification jobs.',
   },
   'service.shopifySync': {
     access: 'service',

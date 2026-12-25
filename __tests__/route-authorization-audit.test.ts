@@ -8,7 +8,7 @@ import { join, relative } from 'path';
  * and opaque-token public tracking — everything else must call a capability,
  * workspace, permission, maintenance or session guard before touching data.
  */
-const GUARD = /requireCapability|requireWorkspace|requirePermission|requireMaintenanceAccess|getAuthContext|isAdminSecretValid|verifyShopifyWebhookHmac|verifyStripeSignature|isAuthorizedWebhook/;
+const GUARD = /requireCapability|requireWorkspace|requirePermission|requireMaintenanceAccess|getAuthContext|isAdminSecretValid|verifyShopifyWebhookHmac|verifyStripeSignature|isAuthorizedWebhook|signatureValid/;
 
 /** Public by design: opaque tracking token (hashed, rate-limited) in-handler. */
 const PUBLIC_ALLOWLIST = new Set(['app/api/track-order/[token]/route.ts']);

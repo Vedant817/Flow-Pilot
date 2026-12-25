@@ -238,6 +238,18 @@ Code passing unit tests/build/CI is not live-service or production certification
   - Distinguish dispatched/fulfilled quantities from delivered shipment state.
   - **Acceptance:** provider timeout after successful label creation, duplicate
     webhook, failed delivery, partial shipments and retried notification.
+  - **Slice landed:** validated private dropoff addresses + parcel metadata on
+    dispatch; label creation as a durable leased job outside the dispatch
+    transaction with provider idempotency keys (manual deterministic provider
+    offline, HTTP adapter when configured); signed carrier webhooks with
+    duplicate suppression and forward-only status transitions (delivered is
+    terminal, out-of-order events are audit-recorded but never applied);
+    consent-checked notification jobs (shipped/delivered templates, bounded
+    retries, webhook sender only when configured — no Gmail scope widening);
+    audited tracking-link rotation storing only token hashes. Carrier +
+    notification drains run via `POST/GET /api/admin/carrier/process` and the
+    six-hourly cron. Verified by `__tests__/carrier.test.ts`. Remaining: live
+    carrier certification and partial-shipment label splits.
 
 ### 8. Return disposition, financial settlement and archival
 
