@@ -16,12 +16,17 @@ import type { ClientSession } from 'mongodb';
 
 export interface RollupDoc {
   _id: string;
-orgId: string;
+  orgId: string;
   date: string; // YYYY-MM-DD
   product: string;
   units: number;
   orders: number;
+  /** Verified booked line snapshots only (minor units); see lib/analytics/money.ts. */
+  bookedMinor?: number;
+  updatedAt?: Date;
 }
+
+export const ROLLUP_VERSION = 2;
 
 export interface SeriesPoint extends RollupDoc {
   _id: string;
@@ -37,6 +42,12 @@ function docId(orgId: string, date: string, product: string): string {
 interface ProductLine {
   name: string;
   quantity: number;
+  lineValueMinor?: number;
+}
+
+function verifiedLineBookedMinor(line: ProductLine): number {
+  const value = line.lineValueMinor;
+  return Number.isSafeInteger(value) && (value as number) >= 0 ? (value as number) : 0;
 }
 
 /** Incrementally apply one order's lines (+1) or its removal (−1). */
@@ -55,8 +66,9 @@ export async function applyOrderDelta(
     updateOne: {
       filter: { _id: docId(orgId, date, p.name) },
       update: {
-        $inc: { units: sign * p.quantity, orders: sign },
+        $inc: { units: sign * p.quantity, orders: sign, bookedMinor: sign * verifiedLineBookedMinor(p) },
         $setOnInsert: { orgId, date, product: p.name },
+        $set: { updatedAt: new Date() },
       },
       upsert: true,
     },
@@ -111,12 +123,14 @@ export async function applyOrderDeltaOnce(
             $inc: {
               units: sign * product.quantity,
               orders: sign,
+              bookedMinor: sign * verifiedLineBookedMinor(product),
             },
             $setOnInsert: {
               orgId,
               date,
               product: product.name,
             },
+            $set: { updatedAt: new Date() },
           },
           upsert: true,
         },
@@ -169,13 +183,28 @@ export async function backfillRollups(orgId: string): Promise<number> {
         product: { $first: '$products.name' },
         units: { $sum: '$products.quantity' },
         orders: { $sum: 1 },
+        bookedMinor: {
+          $sum: {
+            $cond: [
+              {
+                $and: [
+                  { $isNumber: '$products.lineValueMinor' },
+                  { $gte: ['$products.lineValueMinor', 0] },
+                  { $eq: [{ $trunc: '$products.lineValueMinor' }, '$products.lineValueMinor'] },
+                ],
+              },
+              '$products.lineValueMinor',
+              0,
+            ],
+          },
+        },
       },
     };
 
     const expected = await db
       .collection('orders')
       .aggregate<{ _id: string }>([
-        { $match: { orgId } },
+        { $match: { orgId, status: { $ne: 'canceled' } } },
         { $unwind: '$products' },
         groupStage,
       ])
@@ -185,20 +214,23 @@ export async function backfillRollups(orgId: string): Promise<number> {
     await db
       .collection('orders')
       .aggregate<{ count: number }>([
-        { $match: { orgId } },
+        { $match: { orgId, status: { $ne: 'canceled' } } },
         { $unwind: '$products' },
         groupStage,
         {
           $merge: {
             into: ROLLUP_COLLECTION,
             whenMatched: [
-              { $set: { units: '$$new.units', orders: '$$new.orders' } },
+              { $set: { units: '$$new.units', orders: '$$new.orders', bookedMinor: '$$new.bookedMinor' } },
             ],
             whenNotMatched: 'insert',
           },
         },
       ])
       .toArray();
+
+    await db.collection<RollupDoc>(ROLLUP_COLLECTION)
+      .updateMany({ orgId }, { $set: { updatedAt: new Date() } });
 
     // $merge cannot remove rows whose source orders vanished. Delete stale
     // target-only rows so a rebuild never retains phantom sales.

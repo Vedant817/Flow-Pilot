@@ -202,6 +202,14 @@ export async function processNextOutboxEvent(
         (event.outcomes ?? {}) as Outcomes,
       );
       degraded = result.degraded;
+    } else if (event.type === 'order.canceled') {
+      // Full-order cancellation reverses the created delta exactly once
+      // (projection receipt keyed by this outbox event).
+      const order = await Order.findOne({ _id: event.aggregateId, orgId }).lean();
+      if (!order) {
+        throw new Error('Outbox aggregate no longer exists');
+      }
+      await applyOrderDeltaOnce(String(event._id), event.orgId, order.date, order.products, -1);
     }
     const completed = await OutboxEvent.updateOne(
       { _id: event._id, orgId, leaseOwner },

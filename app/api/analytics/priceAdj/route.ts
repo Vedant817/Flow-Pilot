@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import dbConnect from "@/lib/mongodb";
 import { Inventory } from "@/models/Inventory";
-import { Order } from "@/models/Order";
 import { AuthorizationError, requirePermission, requireWorkspace } from "@/lib/auth";
+import { getDeadstockSalesReadModel } from "@/lib/analytics/read-models";
 
 interface PricingAnalysis {
     product: string;
@@ -25,14 +25,11 @@ interface ProductOrderData {
 export async function GET() {
     try {
         const authCtx = await requireWorkspace();
-        await dbConnect();
+        const conn = await dbConnect();
+        const db = conn.connection.db!;
 
-        // Bound reads for price-engine; 90d window keeps data volume predictable
         const since90 = new Date(Date.now() - 90 * 86_400_000).toISOString().slice(0, 10);
-        const [inventory, orders] = await Promise.all([
-            Inventory.find({ orgId: authCtx.orgId }).limit(20_000).lean(),
-            Order.find({ orgId: authCtx.orgId, date: { $gte: since90 } }).limit(100_000).lean(),
-        ]);
+        const inventory = await Inventory.find({ orgId: authCtx.orgId }).limit(20_000).lean();
 
         if (!inventory.length) {
             return NextResponse.json({
@@ -42,58 +39,21 @@ export async function GET() {
             });
         }
 
-        const productOrderData: { [key: string]: ProductOrderData } = {};
         const currentDate = new Date();
-
-        orders.forEach(order => {
-            if (!order || !order.products) {
-                console.warn(`Order missing products array:`, order?._id || 'unknown ID');
-                return;
-            }
-
-            if (!Array.isArray(order.products)) {
-                console.warn(`Order products is not an array:`, order._id);
-                return;
-            }
-
-            if (order.products.length === 0) {
-                console.warn(`Order has empty products array:`, order._id);
-                return;
-            }
-
-            order.products.forEach((product: { name: string; quantity: number }) => {
-                if (!product || !product.name || typeof product.quantity !== 'number') {
-                    console.warn(`Invalid product in order ${order._id}:`, product);
-                    return;
-                }
-
-                const productName = product.name;
-
-                if (!productOrderData[productName]) {
-                    productOrderData[productName] = {
-                        name: productName,
-                        totalOrdered: 0,
-                        averageOrderQuantity: 0,
-                        lastOrderDate: order.date,
-                        orderFrequency: 0
-                    };
-                }
-
-                productOrderData[productName].totalOrdered += product.quantity;
-                productOrderData[productName].orderFrequency += 1;
-
-                const orderDate = new Date(order.date);
-                const lastOrderDate = new Date(productOrderData[productName].lastOrderDate);
-                if (orderDate > lastOrderDate) {
-                    productOrderData[productName].lastOrderDate = order.date;
-                }
-            });
+        const salesReadModel = await getDeadstockSalesReadModel(db, authCtx.orgId, {
+            since: since90,
+            productNames: inventory.map((item) => item.name),
         });
-
-        Object.keys(productOrderData).forEach(productName => {
-            const data = productOrderData[productName];
-            data.averageOrderQuantity = data.totalOrdered / data.orderFrequency;
-        });
+        const productOrderData: { [key: string]: ProductOrderData } = {};
+        for (const [productName, row] of salesReadModel.byProduct) {
+            productOrderData[productName] = {
+                name: productName,
+                totalOrdered: row.totalSold,
+                averageOrderQuantity: row.orderOccurrences > 0 ? row.totalSold / row.orderOccurrences : 0,
+                lastOrderDate: row.lastSaleDate ?? '',
+                orderFrequency: row.orderOccurrences,
+            };
+        }
 
         const recommendations: PricingAnalysis[] = inventory.map(item => {
             const orderData = productOrderData[item.name];
@@ -200,6 +160,7 @@ export async function GET() {
         return NextResponse.json({
             currency: 'INR',
             basis: 'current_catalog_price_estimate_not_booked',
+            completeness: salesReadModel.completeness,
             "Pricing Suggestions": {
                 pricing_recommendations: formattedRecommendations,
                 analysis_date: new Date().toISOString(),

@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import dbConnect from "@/lib/mongodb";
 import { Inventory } from "@/models/Inventory";
-import { Order } from "@/models/Order";
 import { AuthorizationError, requireWorkspace } from "@/lib/auth";
+import { getDeadstockSalesReadModel, type ReadModelCompleteness } from "@/lib/analytics/read-models";
 import { 
     calculateDeadstockMetrics, 
     generateProductDeadstockReport, 
@@ -12,12 +12,6 @@ import {
     FinancialImpact,
     ABCAnalysis
 } from "@/lib/deadstock-utils";
-
-interface IOrderLean {
-    _id: unknown;
-    date: string;
-    products: Array<{ name: string; quantity: number }>;
-}
 
 interface CategoryBreakdownData {
     item_count: number;
@@ -95,7 +89,8 @@ interface DeadstockReportResult {
 export async function GET(request: NextRequest) {
     try {
         const authCtx = await requireWorkspace();
-        await dbConnect();
+        const conn = await dbConnect();
+        const db = conn.connection.db!;
 
         const url = new URL(request.url);
         const category = url.searchParams.get('category');
@@ -108,10 +103,7 @@ export async function GET(request: NextRequest) {
         if (warehouseLocation) filterQuery.warehouse_location = warehouseLocation;
 
         const since180 = new Date(Date.now() - 180 * 86_400_000).toISOString().slice(0, 10);
-        const [inventory, orders] = await Promise.all([
-            Inventory.find(filterQuery).limit(20_000).lean(),
-            Order.find({ orgId: authCtx.orgId, date: { $gte: since180 } }).limit(100_000).lean(),
-        ]);
+        const inventory = await Inventory.find(filterQuery).limit(20_000).lean();
 
         if (!inventory.length) {
             return NextResponse.json({
@@ -137,10 +129,14 @@ export async function GET(request: NextRequest) {
             });
         }
 
-        const productSalesData = analyzeProductSales(orders);
+        const salesReadModel = await getDeadstockSalesReadModel(db, authCtx.orgId, {
+            since: since180,
+            productNames: inventory.map((item) => item.name),
+        });
+        const productSalesData = salesReadModel.byProduct;
         
         const enhancedDeadstockItems: EnhancedDeadstockItem[] = inventory.map(item => {
-            const salesData = productSalesData[item.name] || {
+            const salesData = productSalesData.get(item.name) || {
                 totalSold: 0,
                 lastSaleDate: null,
                 salesHistory: []
@@ -249,9 +245,10 @@ export async function GET(request: NextRequest) {
             abcAnalysis
         );
 
-        const result: DeadstockReportResult & { currency: string; basis: string } = {
+        const result: DeadstockReportResult & { currency: string; basis: string; completeness: ReadModelCompleteness } = {
             currency: 'INR',
             basis: 'current_catalog_stock_value_not_booked_revenue',
+            completeness: salesReadModel.completeness,
             deadstock_report: {
                 executive_summary: executiveSummary,
                 category_breakdown: categoryBreakdown,
@@ -273,40 +270,6 @@ export async function GET(request: NextRequest) {
             details: error instanceof Error ? error.message : "Unknown error"
         }, { status: 500 });
     }
-}
-
-function analyzeProductSales(orders: IOrderLean[]) {
-    const salesData: { [productName: string]: { totalSold: number; lastSaleDate: string | null; salesHistory: { date: string; quantity: number }[] } } = {};
-
-    orders.forEach(order => {
-        if (!order?.products || !Array.isArray(order.products)) return;
-
-        order.products.forEach((product: { name: string; quantity: number }) => {
-            if (!product?.name || typeof product.quantity !== 'number') return;
-
-            const productName = product.name;
-            if (!salesData[productName]) {
-                salesData[productName] = {
-                    totalSold: 0,
-                    lastSaleDate: null,
-                    salesHistory: []
-                };
-            }
-
-            salesData[productName].totalSold += product.quantity;
-            salesData[productName].salesHistory.push({
-                date: order.date,
-                quantity: product.quantity
-            });
-
-            if (!salesData[productName].lastSaleDate || 
-                new Date(order.date) > new Date(salesData[productName].lastSaleDate!)) {
-                salesData[productName].lastSaleDate = order.date;
-            }
-        });
-    });
-
-    return salesData;
 }
 
 function determineEnhancedRiskLevel(

@@ -1,6 +1,6 @@
 import mongoose, { Document, Model, Schema } from 'mongoose';
 
-export type OutboxEventType = 'order.created';
+export type OutboxEventType = 'order.created' | 'order.canceled';
 export type OutboxEventStatus =
   | 'pending'
   | 'processing'
@@ -39,7 +39,7 @@ export interface IOutboxEvent extends Document {
 const OutboxEventSchema = new Schema<IOutboxEvent>(
   {
     orgId: { type: String, required: true },
-    type: { type: String, enum: ['order.created'], required: true },
+    type: { type: String, enum: ['order.created', 'order.canceled'], required: true },
     aggregateId: { type: String, required: true },
     eventKey: { type: String, required: true },
     status: {

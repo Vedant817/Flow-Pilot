@@ -10,9 +10,11 @@ import { computeSignals } from '../lib/promotions/eligibility';
 import { GET } from '../app/api/product-analytics/route';
 import { Order } from '@/models/Order';
 import { requireWorkspace, AuthorizationError } from '@/lib/auth';
+import { getProductAnalyticsReadModel } from '@/lib/analytics/read-models';
 
 jest.mock('@/models/Order', () => ({ Order: { find: jest.fn() } }));
-jest.mock('@/lib/mongodb', () => ({ __esModule: true, default: jest.fn(async () => ({})) }));
+jest.mock('@/lib/analytics/read-models', () => ({ getProductAnalyticsReadModel: jest.fn() }));
+jest.mock('@/lib/mongodb', () => ({ __esModule: true, default: jest.fn(async () => ({ connection: { db: {} } })) }));
 jest.mock('@/lib/auth', () => ({
   requireWorkspace: jest.fn(),
   AuthorizationError: class extends Error {
@@ -89,8 +91,21 @@ describe('product analytics route', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     (requireWorkspace as jest.Mock).mockResolvedValue({ orgId: 'org_a', userId: 'u1', role: 'admin' });
-    (Order.find as jest.Mock).mockReturnValue({
-      limit: () => ({ lean: async () => [verified, legacy, canceled] }),
+    // Rollup read model for the same fixtures: canceled order excluded,
+    // legacy Rice line contributes units but no booked value.
+    (getProductAnalyticsReadModel as jest.Mock).mockResolvedValue({
+      byProduct: new Map([
+        ['Rice', { units: 5, bookedMinor: 5000, orders: 2, lastDate: TODAY }],
+        ['Sugar', { units: 1, bookedMinor: 5000, orders: 1, lastDate: TODAY }],
+        ['Wheat', { units: 1, bookedMinor: 0, orders: 1, lastDate: TODAY }],
+      ]),
+      byDate: new Map([[TODAY, { units: 7, bookedMinor: 10000 }]]),
+      coverage: { orders: 3, verifiedOrders: 1, unverifiedOrders: 1, canceledOrders: 1, unverifiedLines: 1 },
+      completeness: {
+        complete: true, source: 'daily_sales_rollup+orders_coverage_aggregation', sourceVersion: 2,
+        generatedFromOrders: 3, rollupUpdatedAt: new Date().toISOString(), stale: false, scoped: false,
+        reconciliation: { rollupUnits: 7, orderLineUnits: 7, rollupBookedMinor: 10000, orderBookedMinor: 10000, matched: true },
+      },
     });
   });
 
@@ -101,6 +116,7 @@ describe('product analytics route', () => {
     expect(body.currency).toBe('INR');
     expect(body.basis).toBe('booked_gross_snapshot');
     expect(body.coverage).toMatchObject({ orders: 3, verifiedOrders: 1, unverifiedOrders: 1, canceledOrders: 1 });
+    expect(body.completeness).toMatchObject({ complete: true, sourceVersion: 2 });
     const revenueDataset = body.productSales.datasets.find((d: any) => d.label.includes('Revenue'));
     const labels: string[] = body.productSales.labels;
     const riceIndex = labels.findIndex((l) => l.startsWith('Rice'));

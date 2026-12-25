@@ -491,6 +491,22 @@ Code passing unit tests/build/CI is not live-service or production certification
     Remaining #15 items are the live ones already recorded: explain-plan/
     million-record certification on a real cluster and materialized read
     models for the remaining capped reports.
+  - **Materialized-read-model slice:** product analytics, deadstock report,
+    deadstocks, and price adjustment no longer scan up to 100k orders into
+    the app process. The daily rollup now carries verified booked minor
+    value (`bookedMinor`, snapshot lines only) with freshness timestamps,
+    its backfill excludes canceled orders, and full-order cancellation
+    reverses the created delta exactly once via a new `order.canceled`
+    outbox consumer. Reports read `lib/analytics/read-models.ts` (rollup
+    facet aggregates scoped to the catalog) plus a server-side orders
+    coverage aggregation, and every response carries explicit completeness:
+    source/version, rollup freshness/staleness, and units/booked-minor
+    reconciliation against the orders window (`complete:false` when stale
+    or mismatched — e.g. legacy rollups before a backfill). Verified by
+    `tsc` clean, eslint clean, and jest (`read-models`,
+    `deadstock-readmodel-routes`, `money-consistency`, order/outbox suites).
+    Remaining #15 work is live-only: explain-plan/million-record
+    certification on a real cluster.
 
 ### 16. Structured observability, readiness and SLOs
 

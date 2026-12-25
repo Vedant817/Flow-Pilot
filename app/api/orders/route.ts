@@ -9,6 +9,7 @@ import { PromotionScheme } from '@/models/PromotionScheme';
 import { Coupon } from '@/models/Coupon';
 import { PromotionAudit } from '@/models/PromotionAudit';
 import { OrderEvent } from '@/models/OrderEvent';
+import { OutboxEvent } from '@/models/OutboxEvent';
 import { assertOrderTransition, OrderTransitionError } from '@/lib/orders/lifecycle';
 import { businessDateTime } from '@/lib/orders/time';
 import { releaseOrderReservations } from '@/lib/inventory/commands';
@@ -514,6 +515,15 @@ export async function PUT(req: NextRequest) {
           }],
           { session }
         );
+        if (status === 'canceled') {
+          // Reverse the order.created rollup delta exactly once via outbox.
+          await OutboxEvent.create([{
+            orgId: authCtx.orgId,
+            type: 'order.canceled',
+            aggregateId: orderId,
+            eventKey: `order.canceled:${orderId}`,
+          }], { session });
+        }
       });
     } finally {
       await session.endSession();
