@@ -13,7 +13,8 @@ export const TENANT_COLLECTIONS = [
 ] as const;
 
 export const MAX_ATOMIC_MIGRATION_RECORDS = 10_000;
-const REBUILT_COLLECTIONS = new Set(['semantic_memory', 'daily_sales_rollup']);
+export const REBUILT_MIGRATION_COLLECTIONS = new Set(['semantic_memory', 'daily_sales_rollup']);
+const REBUILT_COLLECTIONS = REBUILT_MIGRATION_COLLECTIONS;
 
 function validateWorkspaceMove(targetOrgId: string, sourceOrgId?: string): void {
   if (!targetOrgId.trim() || sourceOrgId === targetOrgId) {

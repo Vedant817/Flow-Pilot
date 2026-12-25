@@ -61,6 +61,14 @@ Code passing unit tests/build/CI is not live-service or production certification
   - **Acceptance:** interruption/resume, duplicate target names/keys, missing
     foreign references, legacy keyed orders without hashes, and repeated dry
     runs are tested. A failed rehearsal cannot partially move a tenant.
+  - **Slice landed:** `lib/migrations/framework.ts` — versioned run records with
+    checkpoints, idempotent dry-run plans (hash-verified, zero tenant writes),
+    staged resumable moves for >10k tenants with collision abort and stamped
+    rollback, derived-collection rebuild, and tenant-scoped exact/unique SKU
+    backfill that never recreates prices and records ambiguous/missing/invalid
+    rows as exceptions. Verified by `__tests__/migration-framework.test.ts`.
+    Remaining: live-replica-set rehearsal, finance price-confirmation workflow,
+    and the cutover runbook.
 
 ### 2. Durable outbox completion, demand semantics and projection rebuild
 
