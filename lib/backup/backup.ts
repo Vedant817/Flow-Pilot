@@ -20,6 +20,7 @@ export const BACKUP_COLLECTIONS = Array.from(new Set([
   ...TENANT_COLLECTIONS,
   'action_events', 'allocation_requests', 'allocation_shortages', 'carrier_jobs',
   'exceptions', 'flowpoint_inventory', 'flowpoint_orders', 'gmail_incidents',
+  'adapter_mappings', 'adapter_sync_jobs', 'adapter_webhook_receipts',
   'integration_cursors', 'notification_jobs', 'org_billing', 'outbox_admin_audit',
   'partial_cancellations', 'processed_gmail_messages', 'rfm_thresholds',
   'scoreboard_recompute_requests', 'shipment_tracking_events', 'shop_connections',

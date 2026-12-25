@@ -150,6 +150,21 @@ export async function ensureQueryIndexes(db: Db): Promise<void> {
     db.collection('demo_uci_dealers').createIndex({ sourceId: 1, riskScore: -1, _id: -1 }),
     db.collection('demo_uci_dealers').createIndex({ sourceId: 1, outstanding: -1, _id: -1 }),
     db.collection('demo_uci_dealers').createIndex({ sourceId: 1, lastOrder: -1, _id: -1 }),
+    db.collection('adapter_mappings').createIndex(
+      { orgId: 1, providerId: 1, objectType: 1, externalId: 1 },
+      { unique: true },
+    ),
+    db.collection('adapter_sync_jobs').createIndex(
+      { orgId: 1, providerId: 1, idempotencyKey: 1 },
+      { unique: true },
+    ),
+    db.collection('adapter_sync_jobs').createIndex(
+      { orgId: 1, providerId: 1, status: 1, availableAt: 1, createdAt: 1 },
+    ),
+    db.collection('adapter_webhook_receipts').createIndex(
+      { orgId: 1, providerId: 1, eventId: 1 },
+      { unique: true },
+    ),
   ];
 
   const results = await Promise.allSettled(ops);

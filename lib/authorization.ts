@@ -72,6 +72,7 @@ export type AccessLevel = 'public' | 'tenant' | 'service' | 'admin';
 export type CapabilityId =
   | 'public.trackOrder'
   | 'public.health'
+  | 'public.adapterWebhook'
   | 'public.gmailWebhook'
   | 'public.shopifyWebhook'
   | 'public.stripeWebhook'
@@ -79,6 +80,7 @@ export type CapabilityId =
   | 'service.outbox'
   | 'service.couponExpiry'
   | 'service.shopifySync'
+  | 'service.adapterSync'
   | 'service.carrierProcess'
   | 'service.schemeIssue'
   | 'service.signalRebuild'
@@ -132,6 +134,10 @@ export const CAPABILITIES: Readonly<Record<CapabilityId, CapabilityDefinition>> 
     access: 'public',
     description: 'Liveness/readiness probes; aggregate dependency state only, no tenant data.',
   },
+  'public.adapterWebhook': {
+    access: 'public',
+    description: 'Adapter webhooks verified by per-workspace HMAC signature before any processing.',
+  },
   'public.gmailWebhook': {
     access: 'public',
     description: 'Gmail push ingress, authenticated by the webhook secret or verified OIDC token.',
@@ -167,6 +173,11 @@ export const CAPABILITIES: Readonly<Record<CapabilityId, CapabilityDefinition>> 
     access: 'service',
     permission: 'admin:operate',
     description: 'Drain queued Shopify sync/recompute jobs for one workspace.',
+  },
+  'service.adapterSync': {
+    access: 'service',
+    permission: 'admin:operate',
+    description: 'Drain queued ERP/WMS/accounting adapter sync jobs for one workspace.',
   },
   'service.schemeIssue': {
     access: 'service',

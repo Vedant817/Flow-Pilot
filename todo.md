@@ -627,6 +627,38 @@ Code passing unit tests/build/CI is not live-service or production certification
   - **Acceptance:** fake-provider contract tests for timeout-after-success,
     duplicate/out-of-order webhook, rate limits, partial batch, schema change and
     cross-tenant external-ID collision; live sandbox checks only after keys.
+  - **Slice landed:** adapter framework in `lib/adapters/` — versioned DTOs
+    (v1) for products, stock, orders, shipments, returns, and credit memos
+    with quantity/money/timezone conversion lineage (future schema versions
+    rejected); explicit per-object source-of-truth and conflict rules;
+    per-workspace encrypted credentials (`integration_credentials`, AES-256-GCM
+    bound to workspace/provider/purpose) with least-privilege scopes and
+    key rotation via previous-key fallback; SSRF-safe endpoint validation
+    (HTTPS, DNS answers must be public) and HMAC webhook/request signing;
+    durable leased `adapter_sync_jobs` with provider idempotency keys,
+    checkpointed partial batches, exponential/Retry-After backoff, dead
+    letters, operator requeue/reconciliation, and missing-configuration
+    refusals (503, jobs stay queued); signed inbound webhooks with receipt
+    dedupe and per-object sequence ordering; and importers that call the
+    canonical stock/shipment/return commands (never direct table writes).
+    HTTP surfaces: credential admin (`/api/admin/adapters`), job processing
+    (`/api/admin/adapters/process`), reconciliation/requeue
+    (`/api/admin/adapters/jobs`), and signed webhook ingress
+    (`/api/webhooks/adapters/<provider>`), with indexes and backup coverage
+    for the new collections. Contract documented in
+    `docs/adapter-framework.md`. Verified by `tsc --noEmit` clean, eslint
+    clean on the new adapter surfaces, and jest
+    (`adapter-framework` + capabilities + route authorization + backup +
+    carrier + Shopify/Google credential suites — 69 tests) covering DTO
+    conversions, schema rejection, credential encryption/rotation/scopes,
+    SSRF refusal, signature tolerance, timeout-after-success dedupe,
+    rate-limit scheduling, partial-batch checkpoints, dead-letter/requeue,
+    duplicate/out-of-order webhooks, cross-tenant external-id isolation, and
+    canonical importer deltas. Remaining: live sandbox checks against a real
+    ERP/WMS/accounting provider (UNVERIFIED — no provider keys/endpoints in
+    this environment); product/order/credit-memo inbound events record
+    mappings/lineage only, with creation/settlement staying in their
+    existing canonical flows.
 
 ### 20. Dependency/lint debt and final release gates
 

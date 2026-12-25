@@ -14,6 +14,7 @@ const publicRoutes = createRouteMatcher([
     "/api/webhooks/shopify(.*)",
     "/api/webhooks/stripe(.*)",
     "/api/webhooks/carrier(.*)",
+    "/api/webhooks/adapters(.*)",
     "/api/root(.*)"
 ]);
 
