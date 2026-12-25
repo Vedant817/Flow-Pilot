@@ -148,7 +148,7 @@ test('cancellation releases owned reservations inside the caller transaction wit
   expect(session.withTransaction).not.toHaveBeenCalled();
   expect(session.endSession).not.toHaveBeenCalled();
   expect(Inventory.updateOne).toHaveBeenCalledWith(expect.anything(),
-    expect.objectContaining({ $set: { quantity: 10, reservedQuantity: 0 } }), expect.objectContaining({ session }));
+    expect.objectContaining({ $set: expect.objectContaining({ quantity: 10, reservedQuantity: 0, quarantinedQuantity: 0 }) }), expect.objectContaining({ session }));
 });
 
 test('cancellation refuses previously fulfilled units', async () => {
