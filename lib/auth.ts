@@ -8,6 +8,7 @@ import {
   type AppRole,
   type Permission,
 } from './authorization';
+import { withSpan } from './observability/telemetry';
 
 export interface AuthContext {
   userId: string | null;
@@ -130,6 +131,7 @@ export async function requireCapability(
     throw new AuthorizationError('Unknown capability', 403);
   }
 
+  return withSpan('auth.requireCapability', { capability: capabilityId }, async () => {
   switch (capability.access) {
     case 'public': {
       const ctx = await getAuthContext();
@@ -156,6 +158,7 @@ export async function requireCapability(
       return ctx;
     }
   }
+  });
 }
 
 export function deriveEmail(authEmail: string | undefined, bodyEmail: string | undefined): string {

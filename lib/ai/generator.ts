@@ -1,6 +1,7 @@
 import { AutoTokenizer, AutoModelForCausalLM, TextStreamer, StoppingCriteriaList, InterruptableStoppingCriteria, env } from '@huggingface/transformers';
 import { InferenceGate, withDeadline, deadlineSignal } from './runtime';
 import { MODEL_MANIFEST, pinnedRevision } from './model-manifest';
+import { recordOperation, withSpan } from '@/lib/observability/telemetry';
 
 const MODEL_ID = process.env.AI_GEN_MODEL || 'HuggingFaceTB/SmolLM2-360M-Instruct';
 const MAX_NEW_TOKENS = parseInt(process.env.AI_GEN_MAX_TOKENS || '320', 10);
@@ -22,6 +23,7 @@ interface LLMCache {
 
 declare global {
   var __flowpilotLLM: LLMCache | undefined;
+  var __flowpilotGeneratorWarm: boolean | undefined;
 }
 
 const cache: LLMCache = global.__flowpilotLLM ?? (global.__flowpilotLLM = { promise: null });
@@ -30,14 +32,18 @@ const inferenceGate = new InferenceGate(1, 8, 1);
 async function getLLM() {
   if (!cache.promise) {
     const revision = pinnedRevision(MODEL_ID, process.env.AI_GEN_REVISION, MODEL_MANIFEST.generator);
-    cache.promise = Promise.all([
+    cache.promise = withSpan('model.load', { model: MODEL_ID }, () => Promise.all([
       AutoTokenizer.from_pretrained(MODEL_ID, { revision }) as unknown as Promise<TokenizerLike>,
       AutoModelForCausalLM.from_pretrained(MODEL_ID, { dtype: 'q4', revision }),
-    ])
-      .then(([tokenizer, model]) => ({ tokenizer, model }))
+    ]))
+      .then(([tokenizer, model]) => {
+        globalThis.__flowpilotGeneratorWarm = true;
+        return { tokenizer, model };
+      })
       .catch((error: unknown) => {
         // Keep concurrent callers on one attempt, but allow the next call to retry.
         cache.promise = null;
+        globalThis.__flowpilotGeneratorWarm = false;
         throw error;
       });
   }
@@ -72,6 +78,8 @@ export async function* generate(
   const criteria = new StoppingCriteriaList();
   criteria.push(interrupt);
   const abort = () => { interrupt.interrupt(); wake(); };
+  const startedAt = Date.now();
+  let outcome: 'ok' | 'error' = 'ok';
 
   try {
   const { tokenizer, model } = await withDeadline(getLLM(), signal, timeoutMs);
@@ -136,7 +144,11 @@ export async function* generate(
   }
 
   if (failure) throw failure;
+  } catch (error) {
+    outcome = 'error';
+    throw error;
   } finally {
+    recordOperation('model.generate', Date.now() - startedAt, outcome);
     interrupt.interrupt();
     signal.removeEventListener('abort', abort);
     deadline.dispose();

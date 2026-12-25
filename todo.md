@@ -488,6 +488,35 @@ Code passing unit tests/build/CI is not live-service or production certification
   - Define latency/error/queue-age SLOs and alert thresholds with owners/runbooks.
   - **Acceptance:** injected faults produce a correlated diagnostic trace and
     explicit degraded state; telemetry failure cannot break business writes.
+  - **Slice landed:** vendor-neutral telemetry core
+    (`lib/observability/telemetry.ts`) with AsyncLocalStorage correlation
+    contexts, nested spans, allowlisted/redacted structured JSON logs
+    (error class only — never messages, bodies, tokens, contacts, or
+    connection strings), bounded in-process operation metrics, and
+    best-effort OTLP/HTTP span export behind explicit
+    `OTEL_EXPORTER_OTLP_*` configuration (registered from
+    `instrumentation.ts`; export failure is swallowed and never blocks a
+    business write). Correlation/trace headers propagate through `proxy.ts`
+    and the standalone AI worker. Spans/metrics now cover capability auth,
+    Mongo connect/index bootstrap and ping, outbox drains, carrier label
+    creation, hybrid retrieval, model/embedding loads, generation, and
+    copilot answers; job-processing HTTP endpoints run under an observing
+    wrapper that echoes correlation headers and converts throws to a
+    generic 500. Health is split: `GET /api/health/live` (process only) and
+    `GET /api/health/ready` (database, Atlas/text indexes, oldest due
+    outbox/carrier/Shopify queue ages, model readiness, SLO evaluation;
+    database down = `not_ready`/503, dependency degradation = explicit
+    `degraded`/200). SLO definitions with owners, thresholds, and runbook
+    anchors live in `lib/observability/slo.ts` +
+    `docs/observability-runbook.md`; admins can read the live snapshot at
+    `GET /api/admin/observability`. Verified by `tsc --noEmit` clean;
+    focused jest (observability, health routes, capabilities, route
+    authorization, auth/workspace, carrier, outbox, retrieval, AI suites —
+    91 tests) and a production `next build`. Remaining: live collector
+    delivery and fault injection against a real Mongo/worker deployment
+    (UNVERIFIED); metrics are an in-process window (multi-instance
+    aggregation belongs to the deployment platform); spans cover the paths
+    above, not every route handler.
 
 ### 17. Backup, retention and verified restore drill
 

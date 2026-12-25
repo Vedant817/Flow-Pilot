@@ -1,5 +1,6 @@
 import mongoose, { Mongoose } from 'mongoose';
 import { ensureQueryIndexes } from './db-indexes';
+import { logError, logEvent, withSpan } from './observability/telemetry';
 
 const MONGO_URI = process.env.MONGO_URI;
 const DATABASE_NAME = "store_db";
@@ -37,22 +38,24 @@ async function dbConnect(): Promise<Mongoose> {
             dbName: DATABASE_NAME,
         };
 
-        cached.promise = mongoose.connect(MONGO_URI, opts).then(async (mongooseInstance) => {
-            console.log("New MongoDB connection established");
+        cached.promise = withSpan('mongo.connect', { source: 'startup' }, async () => {
+            const mongooseInstance = await mongoose.connect(MONGO_URI, opts);
+            logEvent('info', 'mongo.connected');
 
             const db = mongooseInstance.connection.db!;
             // Share global promise for index bootstrapping (awaited, not fire-and-forget)
             if (!global.__flowpilotIndexPromise) {
-                global.__flowpilotIndexPromise = ensureQueryIndexes(db).catch((error) => {
-                    global.__flowpilotIndexPromise = undefined;
-                    throw error;
-                });
+                global.__flowpilotIndexPromise = withSpan('mongo.indexes', { source: 'startup' }, () => ensureQueryIndexes(db))
+                    .catch((error) => {
+                        global.__flowpilotIndexPromise = undefined;
+                        throw error;
+                    });
             }
             await global.__flowpilotIndexPromise;
 
             return mongooseInstance;
         }).catch(error => {
-            console.error("MongoDB connection error:", error);
+            logError('mongo.connect.failed', error);
             cached.promise = null;
             throw error;
         });

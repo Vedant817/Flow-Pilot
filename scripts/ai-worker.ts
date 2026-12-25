@@ -9,6 +9,7 @@ import { createServer } from 'http';
 import { generateOnce, getModelInfo, warmGenerator } from '../lib/ai/generator';
 import { embedBatch, embeddingGateStats, warmEmbedder } from '../lib/ai/embeddings';
 import { createAiWorkerHandler } from '../lib/ai/worker';
+import { registerTelemetry, runWithTelemetryContext } from '../lib/observability/telemetry';
 
 const port = Number(process.env.AI_WORKER_PORT || 4310);
 const secret = process.env.AI_WORKER_SECRET?.trim() || undefined;
@@ -24,6 +25,10 @@ const handler = createAiWorkerHandler({
   embeddingStats: () => embeddingGateStats(),
 });
 
-createServer(handler).listen(port, () => {
+registerTelemetry();
+createServer((req, res) => runWithTelemetryContext(
+  { headers: req.headers, source: 'ai-worker' },
+  () => handler(req, res),
+)).listen(port, () => {
   console.log(`AI worker listening on :${port} (auth ${secret ? 'required' : 'disabled — set AI_WORKER_SECRET'})`);
 });

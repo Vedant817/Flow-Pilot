@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import type { CarrierProvider } from './provider';
+import { withSpan } from '@/lib/observability/telemetry';
 
 export interface CarrierJobCollection {
   findOne(filter: Record<string, unknown>): Promise<Record<string, any> | null>;
@@ -80,14 +81,14 @@ export async function processCarrierJobs(
         processed += 1;
         continue;
       }
-      const label = await provider.createLabel({
+      const label = await withSpan('carrier.label.create', { provider: String(shipment.carrier ?? ''), orgId }, () => provider.createLabel({
         requestKey: String(job.requestKey),
         shipmentId: String(job.shipmentId),
         carrier: String(shipment.carrier),
         trackingNumber: String(shipment.trackingNumber),
         dropoff: shipment.dropoff,
         parcel: shipment.parcel,
-      });
+      }));
       await db.collection('shipments').updateOne(
         { _id: job.shipmentId, orgId },
         {

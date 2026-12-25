@@ -2,10 +2,19 @@ import { NextRequest, NextResponse } from 'next/server';
 import { AuthorizationError, requireCapability } from '@/lib/auth';
 import dbConnect from '@/lib/mongodb';
 import { drainOutbox } from '@/lib/orders/outbox';
+import { logError, observeHttpRequest } from '@/lib/observability/telemetry';
 
 export const runtime = 'nodejs';
 
 export async function POST(request: NextRequest) {
+  return observeHttpRequest({
+    headers: request.headers,
+    operation: 'http.admin.outbox.process',
+    handler: () => processOutbox(request),
+  });
+}
+
+async function processOutbox(request: NextRequest) {
   try {
     const auth = await requireCapability('service.outbox', request);
     const body = await request.json().catch(() => ({}));
@@ -24,7 +33,7 @@ export async function POST(request: NextRequest) {
         { status: error.status }
       );
     }
-    console.error('Outbox processing failed', error);
+    logError('outbox.process.failed', error);
     return NextResponse.json(
       { error: 'Outbox processing failed' },
       { status: 500 }

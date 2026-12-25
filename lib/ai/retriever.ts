@@ -1,6 +1,7 @@
 import { dbConnect } from '@/lib/mongodb';
 import { embedText, cosineSimilarity, EMBEDDING_DIM } from './embeddings';
 import { bootstrapKnowledge, type MemoryDoc, type MemoryKind } from './memory';
+import { withSpan } from '@/lib/observability/telemetry';
 
 export interface RetrievedDoc extends Pick<MemoryDoc, '_id' | 'kind' | 'title' | 'text'> {
   score: number;
@@ -75,6 +76,14 @@ export function scoreLexicalCandidates(
  * (workspace/global, kind allowlist) and expiry filters apply in both tiers.
  */
 export async function hybridRetrieveWithMeta(
+  query: string,
+  opts: { orgId: string; limit?: number; kinds?: MemoryKind[] },
+): Promise<{ docs: RetrievedDoc[]; meta: RetrievalMeta }> {
+  return withSpan('ai.retrieval', { orgId: opts.orgId, limit: opts.limit ?? 6 }, () =>
+    hybridRetrieveInternal(query, opts));
+}
+
+async function hybridRetrieveInternal(
   query: string,
   opts: { orgId: string; limit?: number; kinds?: MemoryKind[] },
 ): Promise<{ docs: RetrievedDoc[]; meta: RetrievalMeta }> {

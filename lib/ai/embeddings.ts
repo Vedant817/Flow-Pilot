@@ -1,6 +1,7 @@
 import { pipeline, env } from '@huggingface/transformers';
 import { MODEL_MANIFEST, pinnedRevision } from './model-manifest';
 import { InferenceGate } from './runtime';
+import { withSpan } from '@/lib/observability/telemetry';
 
 export const EMBEDDING_DIM = 384;
 const MODEL_ID = process.env.AI_EMBED_MODEL || 'Xenova/all-MiniLM-L6-v2';
@@ -45,7 +46,8 @@ export async function warmEmbedder(): Promise<void> {
 async function getEmbedder() {
   if (!cache.promise) {
     const revision = pinnedRevision(MODEL_ID, process.env.AI_EMBED_REVISION, MODEL_MANIFEST.embeddings);
-    cache.promise = (pipeline('feature-extraction', MODEL_ID, { dtype: 'q8', revision }) as unknown as Promise<Embedder>)
+    cache.promise = withSpan('model.embedding.load', { model: MODEL_ID }, () =>
+      pipeline('feature-extraction', MODEL_ID, { dtype: 'q8', revision }) as unknown as Promise<Embedder>)
       .catch((error: unknown) => {
         // A failed initialization must not poison the process-wide cache.
         cache.promise = null;

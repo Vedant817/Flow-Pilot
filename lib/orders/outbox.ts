@@ -4,6 +4,7 @@ import { OutboxEvent } from '@/models/OutboxEvent';
 import { applyOrderDeltaOnce } from '@/lib/analytics/rollup';
 import { ingestDocument } from '@/lib/ai/memory';
 import { refreshCustomerSignalForEmail } from '@/lib/promotions/signals';
+import { logEvent, withSpan } from '@/lib/observability/telemetry';
 
 const LEASE_MS = 60_000;
 const MAX_ATTEMPTS = 10;
@@ -247,16 +248,21 @@ export async function drainOutbox(
   limit = 25
 ): Promise<{ processed: number; failed: number; leaseLost: number }> {
   const boundedLimit = Math.max(1, Math.min(100, limit));
-  let processed = 0;
-  let failed = 0;
-  let leaseLost = 0;
+  return withSpan('outbox.drain', { orgId, limit: boundedLimit }, async () => {
+    let processed = 0;
+    let failed = 0;
+    let leaseLost = 0;
 
-  for (let index = 0; index < boundedLimit; index += 1) {
-    const result = await processNextOutboxEvent(orgId);
-    if (result === 'empty') break;
-    if (result === 'processed') processed += 1;
-    else if (result === 'lease_lost') leaseLost += 1;
-    else failed += 1;
-  }
-  return { processed, failed, leaseLost };
+    for (let index = 0; index < boundedLimit; index += 1) {
+      const result = await processNextOutboxEvent(orgId);
+      if (result === 'empty') break;
+      if (result === 'processed') processed += 1;
+      else if (result === 'lease_lost') leaseLost += 1;
+      else failed += 1;
+    }
+    if (failed > 0 || leaseLost > 0) {
+      logEvent('warn', 'outbox.drain.degraded', { orgId, processed, failed, leaseLost });
+    }
+    return { processed, failed, leaseLost };
+  });
 }

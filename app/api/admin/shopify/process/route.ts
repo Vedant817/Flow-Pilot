@@ -5,11 +5,20 @@ import dbConnect from '@/lib/mongodb';
 import { drainAllShopifyWorkspaces, drainShopifyJobs } from '@/lib/shopify/jobs';
 import { enqueueShopifyJob, type ShopifyDb } from '@/lib/shopify/connection';
 import type { SyncDb } from '@/lib/shopify/sync';
+import { logError, observeHttpRequest } from '@/lib/observability/telemetry';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
 
 export async function POST(request: NextRequest) {
+  return observeHttpRequest({
+    headers: request.headers,
+    operation: 'http.admin.shopify.process',
+    handler: () => processShopifyPost(request),
+  });
+}
+
+async function processShopifyPost(request: NextRequest) {
   try {
     const auth = await requireCapability('service.shopifySync', request);
     const body = await request.json().catch(() => ({}));
@@ -39,7 +48,7 @@ export async function POST(request: NextRequest) {
     if (error instanceof AuthorizationError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('Shopify job processing failed', error instanceof Error ? error.name : 'UnknownError');
+    logError('shopify.process.failed', error);
     return NextResponse.json({ error: 'Shopify job processing failed' }, { status: 500 });
   }
 }
@@ -64,6 +73,14 @@ function isCronAuthorized(request: NextRequest): boolean {
  * reconciles only their own workspace. Neither path accepts anonymous calls.
  */
 export async function GET(request: NextRequest) {
+  return observeHttpRequest({
+    headers: request.headers,
+    operation: 'http.admin.shopify.sweep',
+    handler: () => processShopifyGet(request),
+  });
+}
+
+async function processShopifyGet(request: NextRequest) {
   try {
     if (isCronAuthorized(request)) {
       const conn = await dbConnect();
@@ -92,7 +109,7 @@ export async function GET(request: NextRequest) {
     if (error instanceof AuthorizationError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('Shopify reconcile failed', error instanceof Error ? error.name : 'UnknownError');
+    logError('shopify.sweep.failed', error);
     return NextResponse.json({ error: 'Shopify reconcile failed' }, { status: 500 });
   }
 }

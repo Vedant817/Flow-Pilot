@@ -5,6 +5,7 @@ import dbConnect from '@/lib/mongodb';
 import { processCarrierJobs, type CarrierJobsDb } from '@/lib/carriers/jobs';
 import { resolveCarrierProvider } from '@/lib/carriers/provider';
 import { processNotificationJobs, resolveNotificationSender, type NotificationsDb } from '@/lib/notifications/jobs';
+import { logError, observeHttpRequest } from '@/lib/observability/telemetry';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -18,6 +19,14 @@ async function drainOrg(db: unknown, orgId: string) {
 }
 
 export async function POST(request: NextRequest) {
+  return observeHttpRequest({
+    headers: request.headers,
+    operation: 'http.admin.carrier.process',
+    handler: () => processCarrierPost(request),
+  });
+}
+
+async function processCarrierPost(request: NextRequest) {
   try {
     const auth = await requireCapability('service.carrierProcess', request);
     const conn = await dbConnect();
@@ -27,7 +36,7 @@ export async function POST(request: NextRequest) {
     if (error instanceof AuthorizationError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('Carrier job processing failed', error instanceof Error ? error.name : 'UnknownError');
+    logError('carrier.process.failed', error);
     return NextResponse.json({ error: 'Carrier job processing failed' }, { status: 500 });
   }
 }
@@ -48,6 +57,14 @@ function isCronAuthorized(request: NextRequest): boolean {
 
 /** Cron sweep across every workspace with queued carrier/notification work. */
 export async function GET(request: NextRequest) {
+  return observeHttpRequest({
+    headers: request.headers,
+    operation: 'http.admin.carrier.sweep',
+    handler: () => processCarrierGet(request),
+  });
+}
+
+async function processCarrierGet(request: NextRequest) {
   try {
     if (isCronAuthorized(request)) {
       const conn = await dbConnect();
@@ -70,7 +87,7 @@ export async function GET(request: NextRequest) {
     if (error instanceof AuthorizationError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('Carrier cron sweep failed', error instanceof Error ? error.name : 'UnknownError');
+    logError('carrier.sweep.failed', error);
     return NextResponse.json({ error: 'Carrier cron sweep failed' }, { status: 500 });
   }
 }

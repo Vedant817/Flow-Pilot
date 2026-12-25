@@ -5,6 +5,7 @@ import { emitAiTrace } from './trace';
 import { getModelInfo } from './generator';
 import { routeLexicalIntent, type CopilotIntent } from './intent';
 import { withDeadline } from './runtime';
+import { recordOperation } from '@/lib/observability/telemetry';
 import { composeGroundedAnswer } from './xai';
 import {
   toolOrdersOverview,
@@ -257,6 +258,7 @@ export async function* streamCopilotResponse(
     fallback: ctx.generationMode === 'deterministic-facts' && ctx.facts.length ? 'deterministic_facts' : undefined,
     failureClass: ctx.validation?.rejected ? (ctx.validation.reasons[0] ?? 'validation_rejected') : undefined,
   }).catch(() => undefined);
+  recordOperation('ai.copilot', Date.now() - startedAt, ctx.validation?.rejected ? 'error' : 'ok');
   yield { type: 'meta', payload: ctx };
   for (let index = 0; index < text.length; index += 80) yield { type: 'token', payload: text.slice(index, index + 80) };
 }

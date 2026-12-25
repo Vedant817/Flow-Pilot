@@ -71,6 +71,7 @@ export type AccessLevel = 'public' | 'tenant' | 'service' | 'admin';
 
 export type CapabilityId =
   | 'public.trackOrder'
+  | 'public.health'
   | 'public.gmailWebhook'
   | 'public.shopifyWebhook'
   | 'public.stripeWebhook'
@@ -126,6 +127,10 @@ export const CAPABILITIES: Readonly<Record<CapabilityId, CapabilityDefinition>> 
   'public.trackOrder': {
     access: 'public',
     description: 'Opaque-token public order tracking; no session required.',
+  },
+  'public.health': {
+    access: 'public',
+    description: 'Liveness/readiness probes; aggregate dependency state only, no tenant data.',
   },
   'public.gmailWebhook': {
     access: 'public',
