@@ -7,6 +7,12 @@ export type OutboxEventStatus =
   | 'completed'
   | 'failed';
 
+export interface ConsumerOutcome {
+  status: 'done' | 'failed';
+  at: Date;
+  error?: string;
+}
+
 export interface IOutboxEvent extends Document {
   orgId: string;
   type: OutboxEventType;
@@ -19,6 +25,13 @@ export interface IOutboxEvent extends Document {
   leaseOwner?: string;
   processedAt?: Date;
   lastError?: string;
+  /** Per-consumer outcomes so a model/memory outage cannot stall rollups. */
+  outcomes?: {
+    rollup?: ConsumerOutcome;
+    signals?: ConsumerOutcome;
+    memory?: ConsumerOutcome;
+  };
+  completedWithErrors?: string[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -41,6 +54,8 @@ const OutboxEventSchema = new Schema<IOutboxEvent>(
     leaseOwner: String,
     processedAt: Date,
     lastError: String,
+    outcomes: { type: Schema.Types.Mixed, default: undefined },
+    completedWithErrors: { type: [String], default: undefined },
   },
   { collection: 'outbox_events', timestamps: true }
 );

@@ -90,6 +90,18 @@ Code passing unit tests/build/CI is not live-service or production certification
   - **Acceptance:** crashes before/after each side effect, lease expiry, duplicate
     deliveries, retries after ambiguous commits, cancellation before projection,
     and rebuild during ingestion produce the same reconciled totals.
+  - **Slice landed:** `lib/orders/outbox.ts` now renews its lease before each
+    consumer, checks every fenced write's `modifiedCount` (a lost lease is
+    reported `lease_lost`, never processed), and records per-consumer outcomes
+    (rollup/signals/memory) on the event — an AI-memory outage completes the
+    event degraded instead of stalling the rollup, and resumes skip finished
+    consumers. `GET/POST /api/admin/outbox` + `/admin/outbox` page expose depth,
+    age, failures and audited retry. `backfillRollups` now rebuilds under a
+    per-workspace distributed lock (in-flight deltas fail retryable instead of
+    being overwritten) and deletes stale target-only rows. Verified by
+    `order-outbox` + `outbox-admin` suites. Remaining: long-running worker
+    process/graceful shutdown, immutable amendment snapshots, and live
+    crash-reconciliation drills.
 
 ### 3. Gmail history recovery, channel ownership and ingestion bounds
 

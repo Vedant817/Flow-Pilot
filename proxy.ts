@@ -17,6 +17,7 @@ const publicRoutes = createRouteMatcher([
 const serviceRoutes = createRouteMatcher([
     "/api/admin/backfill",
     "/api/admin/outbox/process",
+    "/api/admin/outbox",
     "/api/admin/schemes/expire",
     "/api/admin/schemes/issue",
     "/api/admin/shopify/process",

@@ -37,6 +37,7 @@ const NAV_GROUPS: { group: string; items: NavItem[] }[] = [
       { label: 'Dealer Network', href: '/network', icon: <Network size={17} />, badge: 'DEMO' },
       { label: 'Email Drafts', href: '/email-drafts', icon: <Mail size={17} /> },
       { label: 'Email Reviews', href: '/email-reviews', icon: <Mail size={17} /> },
+      { label: 'Outbox', href: '/admin/outbox', icon: <AlertTriangle size={17} /> },
     ],
   },
   {

@@ -1,5 +1,7 @@
 import mongoose from 'mongoose';
+import { randomUUID } from 'crypto';
 import { dbConnect } from '@/lib/mongodb';
+import { acquireLock, releaseLock } from '@/lib/distributed-lock';
 import type { ClientSession } from 'mongodb';
 
 /**
@@ -77,6 +79,15 @@ export async function applyOrderDeltaOnce(
   if (!products?.length) return false;
   const conn = await dbConnect();
   const db = conn.connection.db!;
+  // Never mutate rollups while a coordinated rebuild holds the workspace
+  // lock: the rebuild would overwrite this delta. The outbox retries later.
+  const rebuildLock = await db.collection('distributed_locks').findOne({
+    _id: `rollup-rebuild:${orgId}` as never,
+    expiresAt: { $gt: new Date() } as never,
+  });
+  if (rebuildLock) {
+    throw new Error('Rollup rebuild in progress; retry shortly');
+  }
   const session = await mongoose.startSession();
   let applied = false;
 
@@ -138,40 +149,77 @@ export async function applyOrderDeltaOnce(
 export async function backfillRollups(orgId: string): Promise<number> {
   const conn = await dbConnect();
   const db = conn.connection.db!;
+  const lockKey = `rollup-rebuild:${orgId}`;
+  const owner = randomUUID();
+  const acquired = await acquireLock(lockKey, 300_000, owner);
+  if (!acquired) {
+    throw new Error('Rollup rebuild already running for this workspace');
+  }
 
-  await db.command({
-    collMod: ROLLUP_COLLECTION,
-  }).catch(() => undefined);
+  try {
+    await db.command({
+      collMod: ROLLUP_COLLECTION,
+    }).catch(() => undefined);
 
-  await db
-    .collection('orders')
-    .aggregate<{ count: number }>([
-      { $match: { orgId } },
-      { $unwind: '$products' },
-      {
-        $group: {
-          _id: { $concat: [orgId, '|', '$date', '|', '$products.name'] },
-          orgId: { $first: '$orgId' },
-          date: { $first: '$date' },
-          product: { $first: '$products.name' },
-          units: { $sum: '$products.quantity' },
-          orders: { $sum: 1 },
-        },
+    const groupStage = {
+      $group: {
+        _id: { $concat: [orgId, '|', '$date', '|', '$products.name'] },
+        orgId: { $first: '$orgId' },
+        date: { $first: '$date' },
+        product: { $first: '$products.name' },
+        units: { $sum: '$products.quantity' },
+        orders: { $sum: 1 },
       },
-      {
-        $merge: {
-          into: ROLLUP_COLLECTION,
-          whenMatched: [
-            { $set: { units: '$$new.units', orders: '$$new.orders' } },
-          ],
-          whenNotMatched: 'insert',
-        },
-      },
-    ])
-    .toArray();
+    };
 
-  const count = await db.collection(ROLLUP_COLLECTION).countDocuments({ orgId });
-  return count;
+    const expected = await db
+      .collection('orders')
+      .aggregate<{ _id: string }>([
+        { $match: { orgId } },
+        { $unwind: '$products' },
+        groupStage,
+      ])
+      .toArray();
+    const expectedIds = new Set(expected.map((row) => String(row._id)));
+
+    await db
+      .collection('orders')
+      .aggregate<{ count: number }>([
+        { $match: { orgId } },
+        { $unwind: '$products' },
+        groupStage,
+        {
+          $merge: {
+            into: ROLLUP_COLLECTION,
+            whenMatched: [
+              { $set: { units: '$$new.units', orders: '$$new.orders' } },
+            ],
+            whenNotMatched: 'insert',
+          },
+        },
+      ])
+      .toArray();
+
+    // $merge cannot remove rows whose source orders vanished. Delete stale
+    // target-only rows so a rebuild never retains phantom sales.
+    const stale: string[] = [];
+    const existing = await db
+      .collection<RollupDoc>(ROLLUP_COLLECTION)
+      .find({ orgId })
+      .project({ _id: 1 })
+      .toArray();
+    for (const row of existing) {
+      if (!expectedIds.has(String(row._id))) stale.push(String(row._id));
+    }
+    for (let index = 0; index < stale.length; index += 1000) {
+      await (db.collection(ROLLUP_COLLECTION) as any)
+        .deleteMany({ orgId, _id: { $in: stale.slice(index, index + 1000) } });
+    }
+
+    return await db.collection(ROLLUP_COLLECTION).countDocuments({ orgId });
+  } finally {
+    await releaseLock(lockKey, owner);
+  }
 }
 
 function ensureRollupIndexes(): Promise<unknown> {
