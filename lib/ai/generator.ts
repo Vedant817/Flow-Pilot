@@ -25,7 +25,7 @@ declare global {
 }
 
 const cache: LLMCache = global.__flowpilotLLM ?? (global.__flowpilotLLM = { promise: null });
-const inferenceGate = new InferenceGate(1, 8);
+const inferenceGate = new InferenceGate(1, 8, 1);
 
 async function getLLM() {
   if (!cache.promise) {
@@ -54,6 +54,8 @@ export interface GenerateOptions {
   temperature?: number;
   signal?: AbortSignal;
   timeoutMs?: number;
+  /** Workspace for per-tenant admission fairness. */
+  orgId?: string;
 }
 
 export async function* generate(
@@ -73,7 +75,7 @@ export async function* generate(
 
   try {
   const { tokenizer, model } = await withDeadline(getLLM(), signal, timeoutMs);
-  release = await inferenceGate.acquire(signal);
+  release = await inferenceGate.acquire(signal, opts.orgId ?? '');
   if (signal.aborted) throw new Error('Generation aborted');
   const prompt = tokenizer.apply_chat_template(messages, {
     add_generation_prompt: true,

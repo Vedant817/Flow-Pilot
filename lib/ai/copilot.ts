@@ -1,6 +1,8 @@
 import { embedText, cosineSimilarity } from './embeddings';
 import { hybridRetrieve, type RetrievedDoc } from './retriever';
-import { canUseTool, memoryKinds, redactSensitiveText, deterministicAnswer, evidenceEnvelope, validateGeneratedAnswer, PROMPT_VERSION } from './governance';
+import { canUseTool, memoryKinds, redactSensitiveText, deterministicAnswer, evidenceEnvelope, validateGeneratedAnswer, toolPolicySnapshot, PROMPT_VERSION } from './governance';
+import { emitAiTrace } from './trace';
+import { getModelInfo } from './generator';
 import { routeLexicalIntent, type CopilotIntent } from './intent';
 import { withDeadline } from './runtime';
 import { composeGroundedAnswer } from './xai';
@@ -135,17 +137,20 @@ export interface CopilotContext {
   promptVersion?: string;
   generationMode?: 'deterministic-facts' | 'grounded-xai' | 'guarded-model' | 'no-evidence';
   validation?: { rejected: boolean; reasons: string[]; citations: string[] };
+  routeTier?: 'lexical' | 'embedding' | 'fallback';
 }
 
 export async function buildContext(query: string, toolContext: ToolContext): Promise<CopilotContext> {
   if (!toolContext.orgId) throw new Error('Workspace is required for AI tools');
   const lexical = routeLexicalIntent(query);
   let intent: Intent = lexical ?? 'general';
+  let routeTier: CopilotContext['routeTier'] = lexical ? 'lexical' : 'fallback';
   let sources: RetrievedDoc[] = [];
   if (!lexical) {
     try {
       const queryVec = await withDeadline(embedText(redactSensitiveText(query)), toolContext.signal, 4_000);
       intent = await routeIntent(queryVec);
+      routeTier = 'embedding';
       if (intent !== 'scheme_lookup') {
         sources = await withDeadline(hybridRetrieve(redactSensitiveText(query), {
           limit: 6, orgId: toolContext.orgId, kinds: memoryKinds(toolContext.role),
@@ -153,6 +158,7 @@ export async function buildContext(query: string, toolContext: ToolContext): Pro
       }
     } catch {
       intent = 'general';
+      routeTier = 'fallback';
       sources = [];
     }
   }
@@ -205,7 +211,7 @@ export async function buildContext(query: string, toolContext: ToolContext): Pro
   }
   if (toolResult) facts.push(toolResult);
 
-  return { sources, facts: facts.filter(Boolean), intent, promptVersion: PROMPT_VERSION };
+  return { sources, facts: facts.filter(Boolean), intent, promptVersion: PROMPT_VERSION, routeTier };
 }
 
 export async function* streamCopilotResponse(
@@ -213,6 +219,7 @@ export async function* streamCopilotResponse(
   _history: { role: 'user' | 'assistant'; content: string }[],
   toolContext: ToolContext
 ): AsyncGenerator<{ type: 'meta'; payload: CopilotContext } | { type: 'token'; payload: string }> {
+  const startedAt = Date.now();
   const ctx = await buildContext(query, toolContext);
   let text: string;
   if (ctx.facts.length) {
@@ -234,6 +241,22 @@ export async function* streamCopilotResponse(
     ctx.generationMode = 'no-evidence';
     text = deterministicAnswer(ctx);
   }
+  await emitAiTrace({
+    orgId: toolContext.orgId,
+    intent: ctx.intent,
+    routeTier: ctx.routeTier,
+    toolIds: ctx.facts.map((fact) => fact.tool),
+    toolPolicy: toolPolicySnapshot(toolContext.role, ctx.facts.map((fact) => fact.tool)),
+    sourceIds: ctx.sources.map((source) => String(source._id)),
+    generationMode: ctx.generationMode,
+    validationRejected: ctx.validation?.rejected,
+    validationReasons: ctx.validation?.reasons,
+    promptVersion: ctx.promptVersion,
+    modelRevision: getModelInfo().revision,
+    totalMs: Date.now() - startedAt,
+    fallback: ctx.generationMode === 'deterministic-facts' && ctx.facts.length ? 'deterministic_facts' : undefined,
+    failureClass: ctx.validation?.rejected ? (ctx.validation.reasons[0] ?? 'validation_rejected') : undefined,
+  }).catch(() => undefined);
   yield { type: 'meta', payload: ctx };
   for (let index = 0; index < text.length; index += 80) yield { type: 'token', payload: text.slice(index, index + 80) };
 }

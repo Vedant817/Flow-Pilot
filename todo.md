@@ -401,6 +401,20 @@ Code passing unit tests/build/CI is not live-service or production certification
     generation or the eight-case real email-classifier smoke check.
   - **Acceptance:** cold/warm latency, overload, abort, provider/download failure,
     queue exhaustion and retry recovery on the actual deployment runtime.
+  - **Slice landed:** versioned golden/adversarial AI evaluation set
+    (`lib/ai/evals.ts`, gated at `GET /api/admin/ai/evals`) covering routing,
+    tool-policy boundaries, PII/credential redaction, fabricated citations,
+    unsupported numbers, instruction contamination and honest abstention — it
+    caught two real routing gaps ("running low", "territories"), now fixed.
+    Execution hardening: per-tenant fairness in `InferenceGate`, bounded
+    embedding concurrency (2 lanes / 16 queued), generation admission retained
+    until native inference stops, and allowlisted structured traces (no
+    query/answer content) emitted per copilot answer. A standalone long-lived
+    worker (`scripts/ai-worker.ts`, readiness-gated `/health`, bearer auth,
+    bounded `/generate` + `/embed`) is available for deployment; the in-process
+    path remains the default. Verified by `__tests__/ai-execution.test.ts`.
+    Remaining: live cold/warm latency and resource-ceiling certification on
+    the deployment runtime.
 
 ### 14. Hybrid retrieval and search coverage
 

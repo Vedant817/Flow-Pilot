@@ -1,5 +1,6 @@
 import { pipeline, env } from '@huggingface/transformers';
 import { MODEL_MANIFEST, pinnedRevision } from './model-manifest';
+import { InferenceGate } from './runtime';
 
 export const EMBEDDING_DIM = 384;
 const MODEL_ID = process.env.AI_EMBED_MODEL || 'Xenova/all-MiniLM-L6-v2';
@@ -30,6 +31,17 @@ declare global {
 const cache: EmbedderCache =
   global.__flowpilotEmbedder ?? (global.__flowpilotEmbedder = { promise: null });
 
+/** Bounded embedding concurrency: native calls run in small lanes. */
+const embeddingGate = new InferenceGate(2, 16);
+
+export function embeddingGateStats() {
+  return embeddingGate.stats();
+}
+
+export async function warmEmbedder(): Promise<void> {
+  await getEmbedder();
+}
+
 async function getEmbedder() {
   if (!cache.promise) {
     const revision = pinnedRevision(MODEL_ID, process.env.AI_EMBED_REVISION, MODEL_MANIFEST.embeddings);
@@ -53,14 +65,25 @@ function normalize(vec: Float32Array | number[]): number[] {
 
 export async function embedText(text: string): Promise<number[]> {
   const embedder = await getEmbedder();
-  const output = await embedder(text, { pooling: 'mean', normalize: false });
-  return normalize(output.data as Float32Array);
+  const release = await embeddingGate.acquire();
+  try {
+    const output = await embedder(text, { pooling: 'mean', normalize: false });
+    return normalize(output.data as Float32Array);
+  } finally {
+    release();
+  }
 }
 
 export async function embedBatch(texts: string[]): Promise<number[][]> {
   if (texts.length === 0) return [];
   const embedder = await getEmbedder();
-  const output = await embedder(texts, { pooling: 'mean', normalize: false });
+  const release = await embeddingGate.acquire();
+  let output: EmbedOutput;
+  try {
+    output = await embedder(texts, { pooling: 'mean', normalize: false });
+  } finally {
+    release();
+  }
   const dim = EMBEDDING_DIM;
   const result: number[][] = [];
   const flat = Array.from(output.data as Float32Array);

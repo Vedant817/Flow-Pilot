@@ -21,6 +21,22 @@ export default function AdminAiPage() {
   const [kind, setKind] = useState<Kind>('order');
   const [refId, setRefId] = useState('');
   const [busy, setBusy] = useState(false);
+  const [evalResult, setEvalResult] = useState<{ version: string; passed: number; total: number; failures: Array<{ id: string; detail: string }> } | null>(null);
+
+  const runEvals = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const response = await fetch('/api/admin/ai/evals');
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok && !body.total) throw new Error(body.error || 'Evaluations could not run.');
+      setEvalResult(body);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Evaluations could not run.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const load = useCallback(async () => {
     setError('');
@@ -107,6 +123,34 @@ export default function AdminAiPage() {
             Expire legacy private memory
           </button>
         </div>
+      </section>
+
+      <section className="mt-6 border border-white/[0.08] bg-white/[0.02] p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display font-semibold">AI evaluations (release gate)</h2>
+            <p className="mt-1 text-sm text-[#8A92A3]">Versioned golden routing, tool-policy, redaction and adversarial fixtures. Deterministic — no model download.</p>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void runEvals()}
+            className="border border-[#EC4699] px-4 py-2 font-data text-[11px] font-semibold uppercase tracking-wider text-[#EC4699] disabled:opacity-50"
+          >
+            Run evaluations
+          </button>
+        </div>
+        {evalResult && (
+          <div className="mt-4">
+            <p className="font-data text-sm text-white">
+              {evalResult.version}: {evalResult.passed}/{evalResult.total} passed
+              {evalResult.failures.length ? <span className="text-rose-300"> — {evalResult.failures.length} failing</span> : null}
+            </p>
+            {evalResult.failures.map((failure) => (
+              <p key={failure.id} className="mt-1 font-data text-[11px] text-rose-300">{failure.id}: {failure.detail}</p>
+            ))}
+          </div>
+        )}
       </section>
 
       <section className="mt-6">
