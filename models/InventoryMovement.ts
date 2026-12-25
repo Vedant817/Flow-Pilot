@@ -4,7 +4,7 @@ export interface IInventoryMovement extends Document {
   orgId: string;
   productId: string;
   orderId?: string;
-  kind: 'opening' | 'receipt' | 'adjustment' | 'reserve' | 'release' | 'fulfill' | 'return' | 'return_damaged';
+  kind: 'opening' | 'receipt' | 'adjustment' | 'reserve' | 'release' | 'fulfill' | 'return' | 'return_damaged' | 'quarantine_release' | 'quarantine_scrap' | 'quarantine_rework';
   quantityDelta: number;
   reservedDelta: number;
   quarantinedDelta?: number;
@@ -22,7 +22,7 @@ const MovementSchema = new Schema<IInventoryMovement>({
   orgId: { type: String, required: true, immutable: true },
   productId: { type: String, required: true, immutable: true },
   orderId: { type: String, immutable: true },
-  kind: { type: String, required: true, immutable: true, enum: ['opening', 'receipt', 'adjustment', 'reserve', 'release', 'fulfill', 'return', 'return_damaged'] },
+  kind: { type: String, required: true, immutable: true, enum: ['opening', 'receipt', 'adjustment', 'reserve', 'release', 'fulfill', 'return', 'return_damaged', 'quarantine_release', 'quarantine_scrap', 'quarantine_rework'] },
   quantityDelta: { type: Number, required: true, immutable: true, validate: Number.isSafeInteger },
   reservedDelta: { type: Number, required: true, immutable: true, validate: Number.isSafeInteger },
   quarantinedDelta: { type: Number, default: 0, immutable: true, validate: Number.isSafeInteger },

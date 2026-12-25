@@ -8,7 +8,7 @@ import { Shipment } from '@/models/Shipment';
 import { ReturnAuthorization } from '@/models/ReturnAuthorization';
 import { StockConflict } from '@/lib/inventory/ledger';
 import { resolveIdempotencyKey, IdempotencyError } from '@/lib/orders/idempotency';
-import { createShipment, markShipmentDelivered, requestReturn, decideReturn, receiveReturn, allocateOrder, cancelUnfulfilled, rotateTrackingLink } from '@/lib/orders/operations';
+import { createShipment, markShipmentDelivered, requestReturn, decideReturn, receiveReturn, allocateOrder, cancelUnfulfilled, rotateTrackingLink, settleCreditMemo } from '@/lib/orders/operations';
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -64,7 +64,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         result = await decideReturn(actor, id, body.returnId, body.action === 'return.authorize', body.note); break;
       case 'return.receive':
         await requirePermission('orders:write'); await requirePermission('inventory:write');
-        result = await receiveReturn(actor, id, body.returnId, { lines: body.lines, note: body.note, key: key() }); break;
+        result = await receiveReturn(actor, id, body.returnId, { lines: body.lines, note: body.note, key: key(), restockingFeeBps: body.restockingFeeBps, taxBps: body.taxBps }); break;
+      case 'credit.settle':
+        await requirePermission('returns:approve');
+        result = await settleCreditMemo(actor, id, { creditId: body.creditId, creditRequestKey: body.creditRequestKey, key: key(), reference: body.reference }); break;
       case 'order.allocate':
         await requirePermission('orders:write'); await requirePermission('inventory:write');
         result = await allocateOrder(actor, id, { reason: body.note, key: key() }); break;

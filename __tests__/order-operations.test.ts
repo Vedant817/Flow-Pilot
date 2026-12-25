@@ -34,7 +34,9 @@ beforeEach(() => {
   (Shipment.findOne as jest.Mock).mockReturnValue({ session: async () => null });
   (Shipment.create as jest.Mock).mockImplementation(async rows => [{ _id: 'shipment-a', toObject: () => rows[0] }]);
   (mongoose.connection.db!.collection as jest.Mock).mockImplementation(name => ({
-    findOne: name === 'financial_credits' ? async () => null : findOne, insertOne,
+    findOne: name === 'financial_credits' ? async () => null : findOne,
+    find: () => ({ toArray: async () => [] }),
+    insertOne,
   }));
   findOne.mockResolvedValue({ reservedUnits: 0, fulfilledUnits: 2, returnedUnits: 0 });
 });

@@ -56,7 +56,15 @@ export async function executeStockCommand(command: StockCommand, existingSession
       }
       const stock = await Inventory.findOne({ _id: command.productId, orgId: command.orgId }).session(session);
       if (!stock) throw new StockConflict('Inventory item not found', 404);
-      const before = { quantity: stock.quantity, reservedQuantity: stock.reservedQuantity ?? 0 };
+      if ((stock as Record<string, any>).archived &&
+        !['quarantine_release', 'quarantine_scrap', 'quarantine_rework', 'return_damaged'].includes(command.kind)) {
+        throw new StockConflict('SKU is archived; physical stock can only be disposed from quarantine', 409);
+      }
+      const before = {
+        quantity: stock.quantity,
+        reservedQuantity: stock.reservedQuantity ?? 0,
+        quarantinedQuantity: stock.quarantinedQuantity ?? 0,
+      };
       const next = planStockMovement(before, command.kind, command.units);
       const quarantined = stock.quarantinedQuantity ?? 0;
       if (!Number.isSafeInteger(quarantined) || quarantined < 0 ||
@@ -145,8 +153,12 @@ export async function executeStockCommand(command: StockCommand, existingSession
       const updated = await Inventory.updateOne(
         { _id: command.productId, orgId: command.orgId, quantity: before.quantity,
           $expr: { $eq: [{ $ifNull: ['$reservedQuantity', 0] }, before.reservedQuantity] } },
-        { $set: { quantity: next.quantity, reservedQuantity: next.reservedQuantity },
-          $inc: { __v: 1, ...(command.kind === 'return_damaged' ? { quarantinedQuantity: command.units } : {}) } },
+        { $set: {
+            quantity: next.quantity,
+            reservedQuantity: next.reservedQuantity,
+            quarantinedQuantity: next.quarantinedQuantity ?? quarantined,
+          },
+          $inc: { __v: 1 } },
         { session, runValidators: true }
       );
       if (updated.modifiedCount !== 1) throw new StockConflict('Stock changed; reload and retry the command');
@@ -155,7 +167,7 @@ export async function executeStockCommand(command: StockCommand, existingSession
         kind: command.kind, quantityDelta: next.quantityDelta, reservedDelta: next.reservedDelta,
         balanceAfter: { quantity: next.quantity, reservedQuantity: next.reservedQuantity },
         actorId: command.actorId, reason: command.reason.trim(),
-        units: command.units, quarantinedDelta: command.kind === 'return_damaged' ? command.units : 0,
+        units: command.units, quarantinedDelta: next.quarantinedDelta,
         eventKey: command.eventKey, requestHash,
       }], { session });
       result.movement = movement.toObject();

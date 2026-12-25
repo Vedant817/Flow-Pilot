@@ -15,6 +15,7 @@ import { validateDropoffAddress, validateParcel, type DropoffAddress, type Parce
 import { enqueueLabelJob } from '@/lib/carriers/jobs';
 import { enqueueNotification } from '@/lib/notifications/jobs';
 import { createTrackingCredential } from '@/lib/order-tracking';
+import { resolveSettlementAdapter, type SettlementAdapter } from './settlement';
 import { hasPermission, type AppRole, type Permission } from '@/lib/authorization';
 
 export type OperationActor = Readonly<{ orgId: string; userId: string; role: AppRole }>;
@@ -22,8 +23,20 @@ export type OperationLine = { productId: string; quantity: number };
 type Allocation = { orgId: string; orderId: string; productId: string; reservedUnits: number; fulfilledUnits: number; returnedUnits: number };
 type CreditMemo = {
   orgId: string; orderId: string; returnId: string; requestKey: string; requestHash: string;
-  amountMinor: number; currency: 'INR'; kind: 'credit_memo'; createdAt: Date; actorId: string;
+  amountMinor: number; currency: string; kind: 'credit_memo'; createdAt: Date; actorId: string;
   lines: Array<OperationLine & { disposition: 'restock' | 'damaged' }>;
+  grossMinor?: number;
+  restockingFeeMinor?: number;
+  taxMinor?: number;
+  settlement?: {
+    status: 'pending' | 'confirmed' | 'failed';
+    attempts: number;
+    reference?: string;
+    provider?: string;
+    lastError?: string;
+    requestKeys?: string[];
+    updatedAt: Date;
+  };
 };
 
 export function validateOperationLines(lines: unknown): asserts lines is OperationLine[] {
@@ -222,11 +235,18 @@ export async function decideReturn(actor: OperationActor, orderId: string, retur
 
 export async function receiveReturn(actor: OperationActor, orderId: string, returnId: string, input: {
   lines: Array<OperationLine & { disposition: 'restock' | 'damaged' }>; note: string; key: string;
+  restockingFeeBps?: number; taxBps?: number;
 }) {
   capability(actor, 'orders:write', 'inventory:write');
   validateOperationLines(input.lines); requiredText(input.note, 'inspection note'); requireKey(input.key);
+  const feeBps = input.restockingFeeBps ?? 0;
+  const taxBps = input.taxBps ?? 0;
+  if (!Number.isSafeInteger(feeBps) || feeBps < 0 || feeBps > 5000 ||
+    !Number.isSafeInteger(taxBps) || taxBps < 0 || taxBps > 2800) {
+    throw new StockConflict('Restocking fee must be 0-5000 bps and tax 0-2800 bps', 400);
+  }
   if (!mongoose.isValidObjectId(returnId) || input.lines.some(line => !['restock', 'damaged'].includes(line.disposition))) throw new StockConflict('Invalid return receipt', 400);
-  const requestHash = hash({ orderId, returnId, lines: input.lines, note: input.note.trim() });
+  const requestHash = hash({ orderId, returnId, lines: input.lines, note: input.note.trim(), feeBps, taxBps });
   return transaction(async session => {
     const credits = mongoose.connection.db!.collection<CreditMemo>('financial_credits');
     const existing = await credits.findOne({ orgId: actor.orgId, requestKey: input.key }, { session });
@@ -238,14 +258,14 @@ export async function receiveReturn(actor: OperationActor, orderId: string, retu
     if (!authorization) throw new StockConflict('Return must be authorized before goods are received');
     const order = await lockOrder(actor, orderId, session);
     if (!order.pricing || order.pricing.currency !== 'INR' || order.pricing.priceSource === 'estimated') throw new StockConflict('Verified price snapshots are required for credits');
-    let amountMinor = 0;
+    let grossMinor = 0;
     for (const line of input.lines) {
       const approved = authorization.lines.find(row => row.productId === line.productId);
       if (!approved || approved.quantity - approved.received < line.quantity) throw new StockConflict('Receipt exceeds authorized units');
       const allocation = await mongoose.connection.db!.collection<Allocation>('inventory_reservations')
         .findOne({ orgId: actor.orgId, orderId, productId: line.productId }, { session });
       if (!allocation) throw new StockConflict('Fulfillment proof is missing');
-      amountMinor += creditForReturnedUnits(order.products, order.pricing.finalMinor, line.productId, allocation.returnedUnits, line.quantity);
+      grossMinor += creditForReturnedUnits(order.products, order.pricing.finalMinor, line.productId, allocation.returnedUnits, line.quantity);
       await executeStockCommand({
         orgId: actor.orgId, actorId: actor.userId, orderId, productId: line.productId,
         kind: line.disposition === 'restock' ? 'return' : 'return_damaged', units: line.quantity,
@@ -257,9 +277,19 @@ export async function receiveReturn(actor: OperationActor, orderId: string, retu
       authorization.status = 'received'; authorization.receivedAt = new Date();
     }
     await authorization.save({ session });
+    const restockingFeeMinor = Math.floor((grossMinor * feeBps) / 10_000);
+    const taxMinor = Math.round(((grossMinor - restockingFeeMinor) * taxBps) / 10_000);
+    const amountMinor = grossMinor - restockingFeeMinor + taxMinor;
+    const priorCredits = await credits.find({ orgId: actor.orgId, orderId }, { session }).toArray();
+    const priorTotal = priorCredits.reduce((sum, c) => sum + Number(c.amountMinor ?? 0), 0);
+    if (priorTotal + amountMinor > order.pricing.finalMinor) {
+      throw new StockConflict('Cumulative credits would exceed the discounted booked value');
+    }
     const credit: CreditMemo = {
       orgId: actor.orgId, orderId, returnId, requestKey: input.key, requestHash,
-      amountMinor, currency: 'INR', kind: 'credit_memo', createdAt: new Date(), actorId: actor.userId, lines: input.lines,
+      amountMinor, grossMinor, restockingFeeMinor, taxMinor,
+      currency: order.pricing.currency, kind: 'credit_memo', createdAt: new Date(), actorId: actor.userId, lines: input.lines,
+      settlement: { status: 'pending', attempts: 0, requestKeys: [], updatedAt: new Date() },
     };
     await credits.insertOne(credit, { session });
     await timeline(actor, orderId, 'return.received', `Credit memo ${amountMinor} minor units; ${input.note.trim()}`, session);
@@ -514,5 +544,152 @@ export async function rotateTrackingLink(actor: OperationActor, orderId: string,
     } as never, { session });
     await timeline(actor, orderId, 'tracking_link.rotated', 'Public tracking link rotated', session);
     return { dedup: false, trackingPath: `/track-order/${credential.token}` };
+  });
+}
+
+/**
+ * Settle a credit memo through the configured adapter. The adapter call runs
+ * outside any transaction with the credit id as its idempotency key; the
+ * recorded settlement state (pending/confirmed/failed) is the local truth —
+ * a manual adapter records a reference and does not move external money.
+ */
+export async function settleCreditMemo(
+  actor: OperationActor,
+  orderId: string,
+  input: { creditId?: string; creditRequestKey?: string; key: string; reference?: string },
+  adapter: SettlementAdapter = resolveSettlementAdapter(),
+) {
+  capability(actor, 'returns:approve');
+  requireKey(input.key);
+  await dbConnect();
+  const credits = mongoose.connection.db!.collection<CreditMemo>('financial_credits');
+  const filter: Record<string, unknown> = { orgId: actor.orgId, orderId };
+  if (input.creditId) filter._id = input.creditId;
+  else if (input.creditRequestKey) filter.requestKey = input.creditRequestKey;
+  else throw new StockConflict('creditId or creditRequestKey is required', 400);
+
+  const credit = await credits.findOne(filter as never);
+  if (!credit) throw new StockConflict('Credit memo not found', 404);
+  const settlement = credit.settlement ?? { status: 'pending' as const, attempts: 0, requestKeys: [] as string[], updatedAt: new Date() };
+  if ((settlement.requestKeys ?? []).includes(input.key)) {
+    return { creditId: String((credit as any)._id), settlement, dedup: true };
+  }
+  if (settlement.status === 'confirmed') {
+    throw new StockConflict('Credit memo is already settled');
+  }
+
+  const requestKey = String((credit as any)._id);
+  let nextSettlement: NonNullable<CreditMemo['settlement']>;
+  try {
+    const settled = await adapter.settle({
+      requestKey,
+      creditId: requestKey,
+      orgId: actor.orgId,
+      orderId,
+      amountMinor: credit.amountMinor,
+      currency: credit.currency,
+      reference: input.reference,
+    });
+    nextSettlement = {
+      status: 'confirmed',
+      attempts: Number(settlement.attempts ?? 0) + 1,
+      reference: settled.reference,
+      provider: settled.provider,
+      requestKeys: [...(settlement.requestKeys ?? []), input.key],
+      updatedAt: new Date(),
+    };
+  } catch (error) {
+    nextSettlement = {
+      status: 'failed',
+      attempts: Number(settlement.attempts ?? 0) + 1,
+      lastError: String(error instanceof Error ? error.message : error).slice(0, 500),
+      requestKeys: [...(settlement.requestKeys ?? []), input.key],
+      updatedAt: new Date(),
+    };
+  }
+  await credits.updateOne(
+    { _id: (credit as any)._id, orgId: actor.orgId },
+    { $set: { settlement: nextSettlement } },
+  );
+  return { creditId: requestKey, settlement: nextSettlement, dedup: false };
+}
+
+export type QuarantineDisposition = 'release' | 'scrap' | 'rework';
+
+/**
+ * Dispose quarantined stock under inspection authority (returns approver):
+ * release back to available, scrap (removes physical stock), or rework
+ * (returns to available after repair). Every disposition is an audited
+ * stock movement; quarantined units can never be reserved meanwhile.
+ */
+export async function disposeQuarantine(
+  actor: OperationActor,
+  productId: string,
+  input: { disposition: QuarantineDisposition; units: number; reason: string; key: string },
+) {
+  // Inspection authority is the returns approver; plain warehouse staff
+  // cannot decide the fate of quarantined goods.
+  capability(actor, 'returns:approve');
+  requiredText(input.reason, 'disposition reason'); requireKey(input.key);
+  if (!mongoose.isValidObjectId(productId)) throw new StockConflict('Invalid product ID', 400);
+  if (!Number.isSafeInteger(input.units) || input.units < 1 || input.units > 100_000) {
+    throw new StockConflict('Disposition units must be a positive whole quantity', 400);
+  }
+  const kind = {
+    release: 'quarantine_release',
+    scrap: 'quarantine_scrap',
+    rework: 'quarantine_rework',
+  }[input.disposition] as 'quarantine_release' | 'quarantine_scrap' | 'quarantine_rework';
+  if (!kind) throw new StockConflict('Invalid quarantine disposition', 400);
+  return executeStockCommand({
+    orgId: actor.orgId, actorId: actor.userId, productId,
+    kind, units: input.units, reason: input.reason.trim(),
+    eventKey: stockKey('quarantine', input.key, productId),
+  });
+}
+
+/**
+ * Archive a SKU without deleting movement history. Refused while stock is
+ * reserved or quarantined; archived SKUs cannot be reserved or received,
+ * but quarantine disposition and damaged returns still operate on the
+ * physical goods.
+ */
+export async function archiveSku(
+  actor: OperationActor,
+  productId: string,
+  input: { reason: string; key: string },
+) {
+  capability(actor, 'inventory:write');
+  requiredText(input.reason, 'archive reason'); requireKey(input.key);
+  if (!mongoose.isValidObjectId(productId)) throw new StockConflict('Invalid product ID', 400);
+  const requestHash = hash({ productId, reason: input.reason.trim() });
+  return transaction(async session => {
+    const db = mongoose.connection.db!;
+    const requests = db.collection('sku_archive_requests');
+    const existing = await requests.findOne({ orgId: actor.orgId, requestKey: input.key }, { session });
+    if (existing) {
+      if (existing.requestHash !== requestHash) throw new StockConflict('Archive key has a different intent');
+      return { archived: true, dedup: true };
+    }
+    const stock = await Inventory.findOne({ _id: productId, orgId: actor.orgId }).session(session);
+    if (!stock) throw new StockConflict('Inventory item not found', 404);
+    if (stock.archived) return { archived: true, dedup: true };
+    if ((stock.reservedQuantity ?? 0) > 0) throw new StockConflict('Cannot archive a SKU with reserved stock');
+    if ((stock.quarantinedQuantity ?? 0) > 0) throw new StockConflict('Dispose quarantined stock before archiving');
+    const openReservations = await db.collection('inventory_reservations')
+      .countDocuments({ orgId: actor.orgId, productId, reservedUnits: { $gt: 0 } } as never, { session });
+    if (openReservations > 0) throw new StockConflict('Cannot archive a SKU with open order reservations');
+    const updated = await Inventory.updateOne(
+      { _id: productId, orgId: actor.orgId, __v: (stock as any).__v },
+      { $set: { archived: true, archivedAt: new Date(), archiveReason: input.reason.trim() }, $inc: { __v: 1 } },
+      { session },
+    );
+    if ((updated as { modifiedCount?: number }).modifiedCount !== 1) {
+      throw new StockConflict('SKU changed during archival; reload and retry');
+    }
+    await requests.insertOne({
+      orgId: actor.orgId, requestKey: input.key, requestHash, productId, createdAt: new Date(),
+    } as never, { session });
+    return { archived: true, dedup: false };
   });
 }

@@ -8,6 +8,9 @@ export interface IInventory extends Document {
     quantity: number;
     reservedQuantity?: number;
     quarantinedQuantity?: number;
+    archived?: boolean;
+    archivedAt?: Date;
+    archiveReason?: string;
     createdAt?: Date;
     price: number;
     stock_alert_level: number;
@@ -22,6 +25,9 @@ const InventorySchema = new Schema<IInventory>({
     quantity: { type: Number, required: true, min: 0, validate: Number.isSafeInteger },
     reservedQuantity: { type: Number, default: 0, min: 0, validate: Number.isSafeInteger },
     quarantinedQuantity: { type: Number, default: 0, min: 0, validate: Number.isSafeInteger },
+    archived: { type: Boolean, default: false },
+    archivedAt: { type: Date },
+    archiveReason: { type: String, maxlength: 500 },
     createdAt: { type: Date, default: Date.now, immutable: true },
     price: { type: Number, required: true },
     stock_alert_level: { type: Number, required: true },

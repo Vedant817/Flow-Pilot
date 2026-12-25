@@ -46,13 +46,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const auth = await requirePermission('inventory:write');
     const { id } = await params;
     const body = await request.json();
-    if (!body || !['receipt', 'adjustment', 'reserve', 'release', 'fulfill', 'return'].includes(body.kind) ||
+    if (!body || !['receipt', 'adjustment', 'reserve', 'release', 'fulfill', 'return', 'quarantine_release', 'quarantine_scrap', 'quarantine_rework'].includes(body.kind) ||
       typeof body.units !== 'number' || typeof body.reason !== 'string' ||
       (body.orderId != null && typeof body.orderId !== 'string')) {
       throw new StockConflict('Invalid stock movement payload', 400);
     }
     if (['reserve', 'release', 'fulfill', 'return'].includes(body.kind)) {
       await requirePermission('orders:write');
+    }
+    if (['quarantine_release', 'quarantine_scrap', 'quarantine_rework'].includes(body.kind)) {
+      // Quarantine disposition is inspection authority, not a plain stock edit.
+      await requirePermission('returns:approve');
     }
     const result = await executeStockCommand({
       orgId: auth.orgId, actorId: auth.userId, productId: id,

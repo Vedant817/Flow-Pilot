@@ -265,6 +265,18 @@ Code passing unit tests/build/CI is not live-service or production certification
     returns into an archived SKU without hiding physical goods.
   - **Acceptance:** multiple partial receipts, damaged/resalable splits, cumulative
     rounding, multiple authorized returns, duplicate settlement and provider error.
+  - **Slice landed:** quarantine disposition commands (`quarantine_release` /
+    `quarantine_scrap` / `quarantine_rework`) under returns-approver inspection
+    authority, with quarantined units excluded from available-to-reserve;
+    restocking-fee (bps) and tax (bps) handling on return receipts producing
+    gross/fee/tax/net credit memos capped cumulatively at the discounted booked
+    value; settlement states (pending/confirmed/failed) via a manual adapter
+    offline or an HTTP adapter when configured — a local memo is never
+    presented as an external refund; safe SKU archival (fenced, refuses
+    reserved/quarantined stock, preserves movement history, blocks new
+    reservations/receipts while allowing quarantine disposition and damaged
+    returns). Verified by `__tests__/return-settlement.test.ts`. Remaining:
+    live accounting-provider certification.
 
 ### 9. Role-specific exceptions and onboarding
 

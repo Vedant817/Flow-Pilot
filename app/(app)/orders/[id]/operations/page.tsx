@@ -38,6 +38,8 @@ function Operations({ id }: { id: string }) {
   const [dropCity, setDropCity] = useState('');
   const [dropPin, setDropPin] = useState('');
   const [weightKg, setWeightKg] = useState('');
+  const [feeBps, setFeeBps] = useState('');
+  const [taxBps, setTaxBps] = useState('');
   const [pending, setPending] = useState(false);
   const [intent, setIntent] = useState<{ key: string; body: string } | null>(null);
   useEffect(() => {
@@ -50,7 +52,9 @@ function Operations({ id }: { id: string }) {
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     const body = JSON.stringify({
-      action, carrier, trackingNumber, note, shipmentId: targetId, returnId: targetId,
+      action, carrier, trackingNumber, note, shipmentId: targetId, returnId: targetId, creditId: targetId,
+      restockingFeeBps: feeBps ? Number(feeBps) : undefined,
+      taxBps: taxBps ? Number(taxBps) : undefined,
       lines: [{ productId, quantity: Number(quantity), disposition }],
       dropoff: action === 'shipment.create' && dropName.trim()
         ? { name: dropName, phone: dropPhone, line1: dropLine1, city: dropCity, postalCode: dropPin || undefined, country: 'IN' }
@@ -77,7 +81,7 @@ function Operations({ id }: { id: string }) {
     ...(view.capabilities.allocate ? ['order.allocate'] : []),
     ...(view.capabilities.cancelUnfulfilled ? ['order.cancel_unfulfilled'] : []),
     ...(view.capabilities.requestReturn ? ['shipment.deliver', 'return.request', 'shipment.rotate_tracking_link'] : []),
-    ...(view.capabilities.approveReturn ? ['return.authorize', 'return.reject'] : []),
+    ...(view.capabilities.approveReturn ? ['return.authorize', 'return.reject', 'credit.settle'] : []),
   ];
   return <section className="mx-auto max-w-5xl space-y-5 p-4 md:p-8">
     <a href="/orders" className="text-sm underline">Back to orders</a>
@@ -113,8 +117,13 @@ function Operations({ id }: { id: string }) {
         {action === 'order.cancel_unfulfilled' && <p className="text-sm md:col-span-2">Cancels every unfulfilled unit on this order and releases its reservations. Shipped units are not touched.</p>}
         {!['shipment.create', 'return.request', 'order.allocate', 'order.cancel_unfulfilled', 'shipment.rotate_tracking_link'].includes(action) && <label>Shipment or return ID
           <input value={targetId} required onChange={event => setTargetId(event.target.value)} className="block w-full rounded border border-border bg-background p-2" /></label>}
-        {action === 'return.receive' && <label>Inspection disposition<select value={disposition} onChange={event => setDisposition(event.target.value)}
-          className="block w-full rounded border border-border bg-background p-2"><option value="restock">Resalable — restock</option><option value="damaged">Damaged — quarantine</option></select></label>}
+        {action === 'return.receive' && <>
+          <label>Inspection disposition<select value={disposition} onChange={event => setDisposition(event.target.value)}
+            className="block w-full rounded border border-border bg-background p-2"><option value="restock">Resalable — restock</option><option value="damaged">Damaged — quarantine</option></select></label>
+          <label>Restocking fee (basis points, optional)<input type="number" min="0" max="5000" step="1" value={feeBps} onChange={event => setFeeBps(event.target.value)} className="block w-full rounded border border-border bg-background p-2" /></label>
+          <label>Tax on net credit (basis points, optional)<input type="number" min="0" max="2800" step="1" value={taxBps} onChange={event => setTaxBps(event.target.value)} className="block w-full rounded border border-border bg-background p-2" /></label>
+        </>}
+        {action === 'credit.settle' && <p className="text-sm md:col-span-2">Settles the credit memo identified below through the configured settlement provider. A memo is not a payment refund until this confirms.</p>}
         <label className="md:col-span-2">Reason / inspection / delivery proof<input value={note} maxLength={500}
           required={action !== 'shipment.create'} onChange={event => setNote(event.target.value)}
           className="block w-full rounded border border-border bg-background p-2" /></label>
