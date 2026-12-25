@@ -31,6 +31,7 @@ export default function PromotionsPage() {
   const [activeTab, setActiveTab] = useState<'schemes' | 'analytics'>('schemes');
   const [previewResult, setPreviewResult] = useState<any>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
+  const [issueJob, setIssueJob] = useState<{ jobId: string; schemeId: string; status: string; issued: number; holdout: number; totalEligible: number } | null>(null);
   const [eligibleEmail, setEligibleEmail] = useState('');
   const [eligibleResult, setEligibleResult] = useState<any>(null);
 
@@ -159,6 +160,36 @@ export default function PromotionsPage() {
     fetchSchemes();
   };
 
+  const pollIssueJob = async (jobId: string, schemeId: string) => {
+    for (let attempt = 0; attempt < 60; attempt++) {
+      const res = await fetch(`/api/admin/schemes/issue/${jobId}`);
+      const json = await res.json().catch(() => ({}));
+      const job = (json as any)?.job;
+      if (!job) return;
+      setIssueJob({ jobId, schemeId, status: job.status, issued: job.issued ?? 0, holdout: job.holdout ?? 0, totalEligible: job.totalEligible ?? 0 });
+      if (job.status === 'completed') {
+        alert(`Issued: ${job.issued}, Holdout: ${job.holdout}, Eligible: ${job.totalEligible}`);
+        setIssueJob(null);
+        fetchSchemes();
+        fetchAnalytics();
+        return;
+      }
+      if (job.status === 'cancelled') { alert('Issuance cancelled. Already-issued coupons stay issued.'); setIssueJob(null); return; }
+      if (job.status === 'failed') { alert(`Issuance paused at a checkpoint: ${job.error || 'unknown error'}. Use Resume to continue.`); return; }
+      const resume = await fetch('/api/admin/schemes/issue', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'resume', jobId }),
+      });
+      if (!resume.ok) {
+        const body = await resume.json().catch(() => ({}));
+        alert((body as any).error || 'Resume failed.');
+        return;
+      }
+    }
+    alert('Issuance is still running in batches. Use Resume to continue.');
+  };
+
   const handleIssue = async (id: string) => {
     if (!confirm('Issue coupons to all eligible? Holdout will be applied.')) return;
     const res = await fetch('/api/admin/schemes/issue', {
@@ -168,7 +199,33 @@ export default function PromotionsPage() {
     });
     const json = await res.json();
     if (!res.ok) return alert(json.error);
-    alert(`Issued: ${json.issued}, Holdout: ${json.holdout}, Eligible: ${json.totalEligible}`);
+    if (json.jobId) {
+      setIssueJob({ jobId: json.jobId, schemeId: id, status: json.status ?? 'running', issued: json.issued ?? 0, holdout: json.holdout ?? 0, totalEligible: json.totalEligible ?? 0 });
+      if (json.status === 'completed') {
+        alert(`Issued: ${json.issued}, Holdout: ${json.holdout}, Eligible: ${json.totalEligible}`);
+        setIssueJob(null);
+      } else {
+        void pollIssueJob(json.jobId, id);
+        return;
+      }
+    } else {
+      alert(`Issued: ${json.issued}, Holdout: ${json.holdout}, Eligible: ${json.totalEligible}`);
+    }
+    fetchSchemes();
+    fetchAnalytics();
+  };
+
+  const handleIssueCancel = async () => {
+    if (!issueJob) return;
+    const res = await fetch('/api/admin/schemes/issue', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'cancel', jobId: issueJob.jobId }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) return alert((json as any).error || 'Cancel failed.');
+    setIssueJob(null);
+    alert('Issuance cancelled at the next batch boundary.');
     fetchSchemes();
     fetchAnalytics();
   };
@@ -354,6 +411,19 @@ export default function PromotionsPage() {
                               <button onClick={() => handleIssue(s._id)} className="px-3 py-1 bg-blue-600 text-white rounded text-xs">
                                 Issue
                               </button>
+                              {issueJob?.schemeId === s._id && issueJob.status !== 'completed' && (
+                                <>
+                                  <span className="text-[11px] text-slate-500">
+                                    {issueJob.status}: {issueJob.issued + issueJob.holdout}/{issueJob.totalEligible}
+                                  </span>
+                                  <button onClick={() => void pollIssueJob(issueJob.jobId, s._id)} className="px-3 py-1 bg-slate-600 text-white rounded text-xs">
+                                    Resume
+                                  </button>
+                                  <button onClick={() => void handleIssueCancel()} className="px-3 py-1 bg-rose-600 text-white rounded text-xs">
+                                    Cancel
+                                  </button>
+                                </>
+                              )}
                               <button onClick={() => handleStatus(s._id, 'pause')} className="px-3 py-1 bg-slate-600 text-white rounded text-xs">
                                 Pause
                               </button>

@@ -149,6 +149,16 @@ Code passing unit tests/build/CI is not live-service or production certification
   - Record audit reversals without accidentally granting reusable discounts.
   - **Acceptance:** failures at each batch boundary and counter update, overlapping
     jobs, repeated customers and canceled/returned orders reconcile exactly.
+  - **Slice landed:** `lib/promotions/issuance.ts` — leased, resumable issuance
+    slices committing coupons + scheme counters + job checkpoint per batch
+    (one transaction when sessions are available), eligibility version +
+    customer checkpoint + per-batch outcomes persisted on `SchemeIssueJob`,
+    exact counter deltas by recount (no proportional estimates), deterministic
+    collision-resistant holdout codes, and cancel-at-batch-boundary. The issue
+    route is now a 202 create/resume/cancel API; the Promotions page polls,
+    resumes and cancels jobs. Verified by `__tests__/coupon-issuance.test.ts`.
+    Remaining: explicit cancellation/return benefit-reversal policy recording
+    and live overlapping-job drills.
 
 ### 5. Complete authorization and request/response schemas
 
