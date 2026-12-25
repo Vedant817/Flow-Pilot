@@ -8,7 +8,7 @@ import { Shipment } from '@/models/Shipment';
 import { ReturnAuthorization } from '@/models/ReturnAuthorization';
 import { StockConflict } from '@/lib/inventory/ledger';
 import { resolveIdempotencyKey, IdempotencyError } from '@/lib/orders/idempotency';
-import { createShipment, markShipmentDelivered, requestReturn, decideReturn, receiveReturn } from '@/lib/orders/operations';
+import { createShipment, markShipmentDelivered, requestReturn, decideReturn, receiveReturn, allocateOrder, cancelUnfulfilled } from '@/lib/orders/operations';
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -20,13 +20,16 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     const order = await Order.findOne({ _id: id, orgId: auth.orgId }).select('products pricing status date time').lean();
     if (!order) throw new StockConflict('Order not found', 404);
     const scope = { orgId: auth.orgId, orderId: id };
-    const [shipments, returns, credits] = await Promise.all([
+    const [shipments, returns, credits, shortages] = await Promise.all([
       Shipment.find(scope).sort({ shippedAt: -1 }).limit(100).lean(),
       ReturnAuthorization.find(scope).sort({ requestedAt: -1 }).limit(100).lean(),
       mongoose.connection.db!.collection('financial_credits').find(scope).sort({ createdAt: -1 }).limit(100).toArray(),
+      mongoose.connection.db!.collection('allocation_shortages').find(scope).sort({ updatedAt: -1 }).limit(100).toArray(),
     ]);
-    return NextResponse.json({ order, shipments, returns, credits, capabilities: {
+    return NextResponse.json({ order, shipments, returns, credits, shortages, capabilities: {
       dispatch: hasPermission(auth.role, 'inventory:write') && hasPermission(auth.role, 'orders:write'),
+      allocate: hasPermission(auth.role, 'inventory:write') && hasPermission(auth.role, 'orders:write'),
+      cancelUnfulfilled: hasPermission(auth.role, 'inventory:write') && hasPermission(auth.role, 'orders:write'),
       requestReturn: hasPermission(auth.role, 'orders:write'), approveReturn: hasPermission(auth.role, 'returns:approve'),
     } }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) { return failure(error); }
@@ -59,6 +62,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       case 'return.receive':
         await requirePermission('orders:write'); await requirePermission('inventory:write');
         result = await receiveReturn(actor, id, body.returnId, { lines: body.lines, note: body.note, key: key() }); break;
+      case 'order.allocate':
+        await requirePermission('orders:write'); await requirePermission('inventory:write');
+        result = await allocateOrder(actor, id, { reason: body.note, key: key() }); break;
+      case 'order.cancel_unfulfilled':
+        await requirePermission('orders:write'); await requirePermission('inventory:write');
+        result = await cancelUnfulfilled(actor, id, { lines: body.lines, reason: body.note, key: key() }); break;
       default: throw new StockConflict('Unknown order operation', 400);
     }
     return NextResponse.json(result, { headers: { 'Cache-Control': 'private, no-store' } });

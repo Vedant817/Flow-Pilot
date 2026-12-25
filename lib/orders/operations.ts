@@ -7,7 +7,10 @@ import { Shipment } from '@/models/Shipment';
 import { ReturnAuthorization } from '@/models/ReturnAuthorization';
 import { executeStockCommand } from '@/lib/inventory/commands';
 import { StockConflict } from '@/lib/inventory/ledger';
+import { fulfillmentStatus, planAllocation } from './fulfillment';
+import { Inventory } from '@/models/Inventory';
 import { creditForReturnedUnits } from './credits';
+import { allowedOrderTransitions } from './lifecycle';
 import { hasPermission, type AppRole, type Permission } from '@/lib/authorization';
 
 export type OperationActor = Readonly<{ orgId: string; userId: string; role: AppRole }>;
@@ -58,7 +61,7 @@ async function lockOrder(actor: OperationActor, orderId: string, session: Client
   if (locked.modifiedCount !== 1) throw new StockConflict('Order changed; reload before retrying');
   return order;
 }
-async function timeline(actor: OperationActor, orderId: string, type: 'shipment.created' | 'shipment.delivered' | 'return.requested' | 'return.authorized' | 'return.rejected' | 'return.received', reason: string, session: ClientSession) {
+async function timeline(actor: OperationActor, orderId: string, type: 'shipment.created' | 'shipment.delivered' | 'return.requested' | 'return.authorized' | 'return.rejected' | 'return.received' | 'allocation.completed' | 'order.partially_cancelled', reason: string, session: ClientSession) {
   const order = await Order.findOne({ _id: orderId, orgId: actor.orgId }).session(session);
   if (!order) throw new StockConflict('Order not found', 404);
   await OrderEvent.create([{ orgId: actor.orgId, orderId, actorId: actor.userId, type, toStatus: order.status, reason: reason.slice(0, 500) }], { session });
@@ -215,5 +218,221 @@ export async function receiveReturn(actor: OperationActor, orderId: string, retu
     await credits.insertOne(credit, { session });
     await timeline(actor, orderId, 'return.received', `Credit memo ${amountMinor} minor units; ${input.note.trim()}`, session);
     return { credit, dedup: false };
+  });
+}
+
+export interface AllocationLineResult {
+  productId: string | null;
+  allocated: number;
+  shortage: number;
+  reason?: string;
+}
+
+async function loadAllocations(actor: OperationActor, orderId: string, session: ClientSession) {
+  return mongoose.connection.db!.collection<Allocation & { canceledUnits?: number }>('inventory_reservations')
+    .find({ orgId: actor.orgId, orderId }, { session }).toArray();
+}
+
+/**
+ * Automatic allocation: reserve available stock for every canonical line in
+ * order sequence and record a durable shortage/backorder for the remainder.
+ * Unmapped lines are shorted with an explicit reason instead of blocking the
+ * mapped lines. Idempotent per request key.
+ */
+export async function allocateOrder(actor: OperationActor, orderId: string, input: { key: string; reason: string }) {
+  capability(actor, 'orders:write', 'inventory:write');
+  requiredText(input.reason, 'allocation reason'); requireKey(input.key);
+  const requestHash = hash({ orderId, reason: input.reason.trim() });
+  return transaction(async session => {
+    const db = mongoose.connection.db!;
+    const requests = db.collection('allocation_requests');
+    const existing = await requests.findOne({ orgId: actor.orgId, requestKey: input.key }, { session });
+    if (existing) {
+      if (existing.requestHash !== requestHash) throw new StockConflict('Allocation key has a different intent');
+      return { ...(existing.summary as object), dedup: true };
+    }
+    const order = await lockOrder(actor, orderId, session);
+    if (!['pending fulfillment', 'partially fulfilled'].includes(order.status)) {
+      throw new StockConflict('This order cannot receive allocations in its current state');
+    }
+    const allocations = await loadAllocations(actor, orderId, session);
+    const byProduct = new Map(allocations.map(row => [row.productId, row]));
+    const shortages = db.collection('allocation_shortages');
+    const lines: AllocationLineResult[] = [];
+
+    const grouped = new Map<string, number>();
+    let unmappedUnits = 0;
+    for (const line of order.products) {
+      if (!line.productId) { unmappedUnits += line.quantity; continue; }
+      grouped.set(line.productId, (grouped.get(line.productId) ?? 0) + line.quantity);
+    }
+
+    for (const [productId, ordered] of grouped) {
+      const stock = await Inventory.findOne({ _id: productId, orgId: actor.orgId }).session(session);
+      const allocation = byProduct.get(productId);
+      const available = stock
+        ? Math.max(0, stock.quantity - (stock.reservedQuantity ?? 0) - (stock.quarantinedQuantity ?? 0))
+        : 0;
+      const plan = planAllocation({
+        ordered,
+        reserved: allocation?.reservedUnits ?? 0,
+        fulfilled: allocation?.fulfilledUnits ?? 0,
+        canceled: allocation?.canceledUnits ?? 0,
+        available,
+      });
+      let allocated = 0;
+      if (plan.allocate > 0 && stock) {
+        await executeStockCommand({
+          orgId: actor.orgId, actorId: actor.userId, orderId, productId,
+          kind: 'reserve', units: plan.allocate, reason: input.reason.trim(),
+          eventKey: stockKey('alloc', input.key, productId),
+        }, session);
+        allocated = plan.allocate;
+      }
+      if (plan.shortage > 0) {
+        await shortages.updateOne(
+          { orgId: actor.orgId, orderId, productId, requestKey: input.key },
+          {
+            $set: {
+              orgId: actor.orgId, orderId, productId, requestKey: input.key,
+              shortUnits: plan.shortage, reason: stock ? 'insufficient_available_stock' : 'catalog_item_missing',
+              updatedAt: new Date(),
+            },
+            $setOnInsert: { createdAt: new Date() },
+          },
+          { upsert: true, session },
+        );
+      }
+      lines.push({ productId, allocated, shortage: plan.shortage });
+    }
+    if (unmappedUnits > 0) {
+      await shortages.updateOne(
+        { orgId: actor.orgId, orderId, productId: null, requestKey: input.key },
+        {
+          $set: {
+            orgId: actor.orgId, orderId, productId: null, requestKey: input.key,
+            shortUnits: unmappedUnits, reason: 'unmapped_product', updatedAt: new Date(),
+          },
+          $setOnInsert: { createdAt: new Date() },
+        },
+        { upsert: true, session },
+      );
+      lines.push({ productId: null, allocated: 0, shortage: unmappedUnits, reason: 'unmapped_product' });
+    }
+
+    const summary = { orderId, lines, dedup: false };
+    await requests.insertOne({
+      orgId: actor.orgId, requestKey: input.key, requestHash, summary, createdAt: new Date(),
+    } as never, { session });
+    await timeline(actor, orderId, 'allocation.completed', input.reason.trim(), session);
+    return summary;
+  });
+}
+
+/**
+ * Partial cancellation of unfulfilled quantities. Releases reservations for
+ * the canceled units, records them as canceled on the reservation (shipped
+ * units are never touched), and re-derives the order status from the
+ * remaining obligation. Coupon benefit reversal is NOT performed here; a
+ * warning is returned when a coupon was applied.
+ */
+export async function cancelUnfulfilled(actor: OperationActor, orderId: string, input: {
+  lines?: OperationLine[]; reason: string; key: string;
+}) {
+  capability(actor, 'orders:write', 'inventory:write');
+  requiredText(input.reason, 'cancellation reason'); requireKey(input.key);
+  if (input.lines) validateOperationLines(input.lines);
+  const requestHash = hash({ orderId, lines: input.lines ?? 'ALL', reason: input.reason.trim() });
+  return transaction(async session => {
+    const db = mongoose.connection.db!;
+    const requests = db.collection('partial_cancellations');
+    const existing = await requests.findOne({ orgId: actor.orgId, requestKey: input.key }, { session });
+    if (existing) {
+      if (existing.requestHash !== requestHash) throw new StockConflict('Cancellation key has a different intent');
+      return { ...(existing.summary as object), dedup: true };
+    }
+    if (!mongoose.isValidObjectId(orderId)) throw new StockConflict('Invalid order ID', 400);
+    const order = await lockOrder(actor, orderId, session);
+    if (order.status === 'canceled') throw new StockConflict('Order is already canceled');
+
+    const reservations = db.collection<Allocation & { canceledUnits?: number }>('inventory_reservations');
+    const allocations = await loadAllocations(actor, orderId, session);
+    const byProduct = new Map(allocations.map(row => [row.productId, row]));
+    const orderedByProduct = new Map<string, number>();
+    for (const line of order.products) {
+      if (!line.productId) throw new StockConflict('Canonical catalog mapping is required before cancellation');
+      orderedByProduct.set(line.productId, (orderedByProduct.get(line.productId) ?? 0) + line.quantity);
+    }
+
+    const targets = input.lines
+      ? input.lines.map(line => [line.productId, line.quantity] as const)
+      : [...orderedByProduct.entries()].map(([productId, ordered]) => {
+          const a = byProduct.get(productId);
+          return [productId, Math.max(0, ordered - (a?.canceledUnits ?? 0) - (a?.fulfilledUnits ?? 0))] as const;
+        }).filter(([, qty]) => qty > 0);
+
+    const canceled: Array<{ productId: string; canceled: number; released: number }> = [];
+    for (const [productId, requested] of targets) {
+      const allocation = byProduct.get(productId);
+      const ordered = orderedByProduct.get(productId) ?? 0;
+      const cancellable = Math.max(0, ordered - (allocation?.canceledUnits ?? 0) - (allocation?.fulfilledUnits ?? 0));
+      const units = Math.min(requested, cancellable);
+      if (units <= 0) continue;
+      const releasable = Math.min(allocation?.reservedUnits ?? 0, units);
+      if (releasable > 0) {
+        await executeStockCommand({
+          orgId: actor.orgId, actorId: actor.userId, orderId, productId,
+          kind: 'release', units: releasable, reason: input.reason.trim(),
+          eventKey: stockKey('pcancel', input.key, productId),
+        }, session);
+      }
+      await reservations.updateOne(
+        { orgId: actor.orgId, orderId, productId },
+        { $inc: { canceledUnits: units }, $setOnInsert: { orgId: actor.orgId, orderId, productId, reservedUnits: 0, fulfilledUnits: 0, returnedUnits: 0 } },
+        { upsert: true, session },
+      );
+      canceled.push({ productId, canceled: units, released: releasable });
+    }
+    if (!canceled.length) throw new StockConflict('Nothing unfulfilled remains to cancel');
+
+    const freshAllocations = await loadAllocations(actor, orderId, session);
+    // fulfillmentStatus subtracts canceledUnits itself; pass original ordered qtys.
+    const orderedLines = [...orderedByProduct.entries()].map(([productId, quantity]) => ({ productId, quantity }));
+    const anyRemaining = orderedLines.some(line =>
+      line.quantity - (freshAllocations.find(row => row.productId === line.productId)?.canceledUnits ?? 0) > 0);
+    let status: string;
+    if (!anyRemaining) {
+      const anyFulfilled = freshAllocations.some(row => row.fulfilledUnits > 0);
+      status = anyFulfilled ? 'fulfilled' : 'canceled';
+    } else {
+      status = fulfillmentStatus(orderedLines, freshAllocations);
+    }
+    let statusTransitionSkipped = false;
+    if (status !== order.status) {
+      if (allowedOrderTransitions(order.status).includes(status as never)) {
+        await Order.updateOne(
+          { _id: order._id, orgId: actor.orgId, status: order.status },
+          { $set: { status } },
+          { session },
+        );
+      } else {
+        // e.g. partially fulfilled with everything else canceled: the
+        // lifecycle has no terminal state for it, so keep the shipped
+        // status and surface the computed outcome instead of forcing one.
+        statusTransitionSkipped = true;
+        status = order.status;
+      }
+    }
+
+    const warnings: string[] = [];
+    if (statusTransitionSkipped) warnings.push('Order status kept: lifecycle has no terminal state for partially fulfilled with all remaining units canceled');
+    if (order.appliedCoupon) warnings.push('Coupon benefit was not reversed by partial cancellation; settle via returns/adjustment workflow');
+
+    const summary = { orderId, canceled, status, warnings, dedup: false };
+    await requests.insertOne({
+      orgId: actor.orgId, requestKey: input.key, requestHash, summary, createdAt: new Date(),
+    } as never, { session });
+    await timeline(actor, orderId, 'order.partially_cancelled', input.reason.trim(), session);
+    return summary;
   });
 }

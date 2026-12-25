@@ -7,6 +7,7 @@ jest.mock('../models/OrderEvent', () => ({ OrderEvent: { create: jest.fn() } }))
 jest.mock('../models/Shipment', () => ({ Shipment: { findOne: jest.fn(), create: jest.fn(), findOneAndUpdate: jest.fn() } }));
 jest.mock('../models/ReturnAuthorization', () => ({ ReturnAuthorization: { findOne: jest.fn(), find: jest.fn(), create: jest.fn() } }));
 jest.mock('../lib/inventory/commands', () => ({ executeStockCommand: jest.fn(async () => ({ dedup: false })) }));
+jest.mock('../models/Inventory', () => ({ Inventory: { findOne: jest.fn() } }));
 
 import mongoose from 'mongoose';
 import { Order } from '../models/Order';

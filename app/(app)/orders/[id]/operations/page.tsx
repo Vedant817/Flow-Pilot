@@ -7,7 +7,8 @@ type ReturnCase = { _id: string; status: string; reason: string; lines: Array<{ 
 type View = {
   order: { status: string; products: Line[] }; shipments: Shipment[]; returns: ReturnCase[];
   credits: Array<{ _id: string; amountMinor: number; currency: string; kind: string }>;
-  capabilities: { dispatch: boolean; requestReturn: boolean; approveReturn: boolean };
+  shortages?: Array<{ _id: string; productId: string | null; shortUnits: number; reason: string }>;
+  capabilities: { dispatch: boolean; allocate?: boolean; cancelUnfulfilled?: boolean; requestReturn: boolean; approveReturn: boolean };
 };
 async function read(response: Response) {
   const data = await response.json();
@@ -63,6 +64,8 @@ function Operations({ id }: { id: string }) {
   const needsLine = ['shipment.create', 'return.request', 'return.receive'].includes(action);
   const choices = [
     ...(view.capabilities.dispatch ? ['shipment.create', 'return.receive'] : []),
+    ...(view.capabilities.allocate ? ['order.allocate'] : []),
+    ...(view.capabilities.cancelUnfulfilled ? ['order.cancel_unfulfilled'] : []),
     ...(view.capabilities.requestReturn ? ['shipment.deliver', 'return.request'] : []),
     ...(view.capabilities.approveReturn ? ['return.authorize', 'return.reject'] : []),
   ];
@@ -90,7 +93,8 @@ function Operations({ id }: { id: string }) {
           <label>Carrier<input value={carrier} maxLength={80} required onChange={event => setCarrier(event.target.value)} className="block w-full rounded border border-border bg-background p-2" /></label>
           <label>Tracking reference<input value={trackingNumber} maxLength={160} required onChange={event => setTracking(event.target.value)} className="block w-full rounded border border-border bg-background p-2" /></label>
         </>}
-        {!['shipment.create', 'return.request'].includes(action) && <label>Shipment or return ID
+        {action === 'order.cancel_unfulfilled' && <p className="text-sm md:col-span-2">Cancels every unfulfilled unit on this order and releases its reservations. Shipped units are not touched.</p>}
+        {!['shipment.create', 'return.request', 'order.allocate', 'order.cancel_unfulfilled'].includes(action) && <label>Shipment or return ID
           <input value={targetId} required onChange={event => setTargetId(event.target.value)} className="block w-full rounded border border-border bg-background p-2" /></label>}
         {action === 'return.receive' && <label>Inspection disposition<select value={disposition} onChange={event => setDisposition(event.target.value)}
           className="block w-full rounded border border-border bg-background p-2"><option value="restock">Resalable — restock</option><option value="damaged">Damaged — quarantine</option></select></label>}
@@ -107,6 +111,12 @@ function Operations({ id }: { id: string }) {
         if (window.confirm('Check the current operation state before starting a different intent. Continue?')) setIntent(null);
       }}>Start different intent</button>}
     </form>
+    <section><h2 className="font-semibold">Stock shortages (backorders)</h2>
+      {(view.shortages ?? []).length === 0
+        ? <p className="mt-2 text-sm text-muted-foreground">No recorded shortages for this order.</p>
+        : view.shortages!.map(shortage => <p key={shortage._id} className="mt-2 rounded border border-amber-500/40 p-3 text-sm">
+          {shortage.productId ?? 'Unmapped product'}: {shortage.shortUnits} short · {shortage.reason.replaceAll('_', ' ')}
+        </p>)}</section>
     <section><h2 className="font-semibold">Shipments — most recent 100</h2>
       {view.shipments.map(shipment => <p key={shipment._id} className="mt-2 rounded border p-3 text-sm">
         {shipment._id} · {shipment.carrier} · {shipment.trackingNumber} · {shipment.status}

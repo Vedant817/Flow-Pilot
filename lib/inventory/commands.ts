@@ -16,6 +16,7 @@ export type StockCommand = {
 type Reservation = {
   orgId: string; orderId: string; productId: string;
   reservedUnits: number; fulfilledUnits: number; returnedUnits: number;
+  canceledUnits: number;
 };
 
 function fingerprint(command: StockCommand) {
@@ -93,13 +94,14 @@ export async function executeStockCommand(command: StockCommand, existingSession
         const balances: Reservation = {
           ...reservationFilter, reservedUnits: reservation?.reservedUnits ?? 0,
           fulfilledUnits: reservation?.fulfilledUnits ?? 0, returnedUnits: reservation?.returnedUnits ?? 0,
+          canceledUnits: reservation?.canceledUnits ?? 0,
         };
-        if ([balances.reservedUnits, balances.fulfilledUnits, balances.returnedUnits]
+        if ([balances.reservedUnits, balances.fulfilledUnits, balances.returnedUnits, balances.canceledUnits]
           .some(value => !Number.isSafeInteger(value) || value < 0) ||
           balances.returnedUnits > balances.fulfilledUnits ||
-          balances.reservedUnits + balances.fulfilledUnits > orderedUnits) throw new StockConflict('Invalid order allocation balances');
+          balances.reservedUnits + balances.fulfilledUnits + balances.canceledUnits > orderedUnits) throw new StockConflict('Invalid order allocation balances');
         if (command.kind === 'reserve') {
-          if (balances.reservedUnits + balances.fulfilledUnits + command.units > orderedUnits) {
+          if (balances.reservedUnits + balances.fulfilledUnits + balances.canceledUnits + command.units > orderedUnits) {
             throw new StockConflict('Allocation exceeds the ordered quantity');
           }
           balances.reservedUnits += command.units;

@@ -209,6 +209,17 @@ Code passing unit tests/build/CI is not live-service or production certification
     transaction. Never mutate order labels independently of the ledger.
   - **Acceptance:** competing orders for the final unit, allocation vs cancellation,
     partial cancellation vs dispatch, duplicate intent and stale versions.
+  - **Slice landed:** `allocateOrder` reserves `min(available, remaining)` per
+    canonical line in one transaction, records durable shortages/backorders
+    (including unmapped lines) in `allocation_shortages`, and is idempotent per
+    request key; `cancelUnfulfilled` releases reservations, records
+    `canceledUnits` separately from fulfilled/returned, re-derives status from
+    the remaining obligation (shipped units untouched), and warns when a coupon
+    was applied (benefit reversal remains the returns/settlement workflow).
+    Exposed as `order.allocate` / `order.cancel_unfulfilled` operations with
+    shortage visibility on the operations page. Verified by
+    `__tests__/order-allocation.test.ts`. Remaining: live competing-order
+    contention drills on a replica set.
 
 ### 7. Carrier integration, delivery and customer notification
 
