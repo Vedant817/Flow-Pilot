@@ -3,19 +3,34 @@ import { Feedback } from "@/models/Feedback";
 import dbConnect from "@/lib/mongodb";
 import { AuthorizationError, requireCapability } from "@/lib/auth";
 import { readJsonObject, RequestValidationError } from "@/lib/validation/request";
+import { CursorError, cursorFromRow, decodeCursor, filterHash, parseLimit, withKeyset } from "@/lib/pagination/cursor";
 
-export async function GET() {
+export async function GET(request: NextRequest) {
     try {
         const authCtx = await requireCapability('tenant.feedback.read');
         await dbConnect();
-        const feedback = await Feedback.find({ orgId: authCtx.orgId }).sort({ createdAt: -1 }).limit(500);
+        const limit = parseLimit(request.nextUrl.searchParams.get('limit'), { default: 500, max: 500 });
+        const sort = [{ field: 'createdAt', dir: -1 as const, type: 'date' as const }];
+        const filter = { orgId: authCtx.orgId };
+        const hash = filterHash({ filter, sort });
+        const cursor = decodeCursor(request.nextUrl.searchParams.get('cursor'), hash);
+        const pageFilter = withKeyset(filter, sort, cursor, -1);
+        const feedbackPlus = await Feedback.find(pageFilter).sort({ createdAt: -1, _id: -1 }).limit(limit + 1);
+        const feedback = feedbackPlus.slice(0, limit);
+        const nextCursor = feedbackPlus.length > limit && feedback.length
+            ? cursorFromRow(feedback[feedback.length - 1].toObject() as Record<string, any>, sort, hash)
+            : null;
         return NextResponse.json({
             success: true,
             data: feedback,
-            count: feedback.length
+            count: feedback.length,
+            nextCursor,
         });
     } catch (error) {
         if (error instanceof AuthorizationError) {
+            return NextResponse.json({ success: false, error: error.message }, { status: error.status });
+        }
+        if (error instanceof CursorError) {
             return NextResponse.json({ success: false, error: error.message }, { status: error.status });
         }
         console.error("Error fetching feedback:", error);

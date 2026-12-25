@@ -1,5 +1,5 @@
 'use client'
-import React, { useState, useCallback, useMemo, memo, useEffect, useDeferredValue } from 'react'
+import React, { useState, useCallback, useMemo, memo, useEffect, useDeferredValue, useRef } from 'react'
 import { Search, Filter, RefreshCw, Package, Calendar, User, Mail, Clock, CheckCircle2, AlertCircle, Truck, Eye, X, Phone, CreditCard } from 'lucide-react'
 import axios from 'axios';
 import { OrderDetails } from '@/constants/types';
@@ -540,43 +540,43 @@ export default function OrdersPage() {
     const [orders, setOrders] = useState<OrderDetails[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
-    const [currentPage, setCurrentPage] = useState(1);
     const [statusFilter, setStatusFilter] = useState('all');
     const [selectedOrder, setSelectedOrder] = useState<OrderDetails | null>(null);
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [totalOrders, setTotalOrders] = useState(0);
-    const [totalPages, setTotalPages] = useState(1);
+    const [nextCursor, setNextCursor] = useState<string | null>(null);
+    const cursorRef = useRef<string | null>(null);
     const [statusCounts, setStatusCounts] = useState<{ fulfilled: number; pending: number; partial: number } | null>(null);
     const ordersPerPage = 9;
     const deferredFilter = useDeferredValue(filterText);
 
+    const fetchOrders = useCallback(async (append = false) => {
+        try {
+            setLoading(true);
+            const params = new URLSearchParams({ limit: String(ordersPerPage) });
+            if (append && cursorRef.current) params.set('cursor', cursorRef.current);
+            if (statusFilter !== 'all') params.set('status', statusFilter);
+            if (deferredFilter.trim()) params.set('q', deferredFilter.trim());
+
+            const apiBase = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, '') || '/api';
+            const response = await axios.get(`${apiBase}/orders?${params}`);
+            const rows = response.data.data ?? response.data;
+            setOrders((prev) => (append ? [...prev, ...rows] : rows));
+            setTotalOrders(response.data.pagination?.total ?? rows.length);
+            cursorRef.current = response.data.pagination?.nextCursor ?? null;
+            setNextCursor(cursorRef.current);
+            setError('');
+        } catch (err) {
+            console.error('Error fetching orders:', err);
+            setError('Failed to load orders. Please try again later.');
+        } finally {
+            setLoading(false);
+        }
+    }, [deferredFilter, ordersPerPage, statusFilter]);
+
     useEffect(() => {
-        const fetchOrders = async () => {
-            try {
-                setLoading(true);
-                const params = new URLSearchParams({
-                    page: String(currentPage),
-                    limit: String(ordersPerPage),
-                });
-                if (statusFilter !== 'all') params.set('status', statusFilter);
-                if (deferredFilter.trim()) params.set('q', deferredFilter.trim());
-
-                const apiBase = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, '') || '/api';
-                const response = await axios.get(`${apiBase}/orders?${params}`);
-                setOrders(response.data.data ?? response.data);
-                setTotalOrders(response.data.pagination?.total ?? response.data.length);
-                setTotalPages(response.data.pagination?.totalPages ?? 1);
-                setError('');
-            } catch (err) {
-                console.error('Error fetching orders:', err);
-                setError('Failed to load orders. Please try again later.');
-            } finally {
-                setLoading(false);
-            }
-        };
-
-        fetchOrders();
-    }, [currentPage, deferredFilter, statusFilter]);
+        void fetchOrders(false);
+    }, [fetchOrders]);
 
     useEffect(() => {
         let cancelled = false;
@@ -586,7 +586,7 @@ export default function OrdersPage() {
                 const statuses = ['fulfilled', 'pending fulfillment', 'partially fulfilled'];
                 const results = await Promise.all(
                     statuses.map(async (status) => {
-                        const params = new URLSearchParams({ page: '1', limit: '1', status });
+                        const params = new URLSearchParams({ limit: '1', status });
                         const res = await axios.get(`${apiBase}/orders?${params}`);
                         return res.data.pagination?.total ?? (Array.isArray(res.data.data) ? res.data.data.length : 0);
                     })
@@ -604,12 +604,14 @@ export default function OrdersPage() {
 
     const handleFilterChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
         setFilterText(e.target.value);
-        setCurrentPage(1);
+        cursorRef.current = null;
+        setNextCursor(null);
     }, []);
 
     const handleStatusFilterChange = useCallback((e: React.ChangeEvent<HTMLSelectElement>) => {
         setStatusFilter(e.target.value);
-        setCurrentPage(1);
+        cursorRef.current = null;
+        setNextCursor(null);
     }, []);
 
     const handleStatusChange = useCallback((orderId: string, newStatus: string) => {
@@ -660,14 +662,11 @@ export default function OrdersPage() {
         return { total, fulfilled, pending, partial };
     }, [orders, totalOrders, statusCounts]);
 
-    const indexOfFirstOrder = (currentPage - 1) * ordersPerPage;
     const currentOrders = orders;
 
-    const paginate = (pageNumber: number) => {
-        if (pageNumber > 0 && pageNumber <= totalPages) {
-            setCurrentPage(pageNumber);
-        }
-    };
+    const handleLoadMore = useCallback(() => {
+        void fetchOrders(true);
+    }, [fetchOrders]);
 
     return (
         <div className="enterprise-orders min-h-screen bg-background">
@@ -783,7 +782,7 @@ export default function OrdersPage() {
                                         <OrderCard
                                             key={order._id}
                                             order={order}
-                                            index={indexOfFirstOrder + index}
+                                            index={index}
                                             onStatusChange={handleStatusChange}
                                             onShowDetails={handleShowDetails}
                                         />
@@ -808,63 +807,26 @@ export default function OrdersPage() {
                                 )}
                             </div>
 
-                            {totalPages > 1 && (
+                            {orders.length > 0 && (
                                 <Card className="bg-white/80 backdrop-blur-md border border-slate-200">
                                     <CardContent className="p-6">
                                         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
                                             <div className="text-slate-600">
-                                                Showing <span className="font-medium text-slate-900">{indexOfFirstOrder + 1}</span> to{' '}
-                                                <span className="font-medium text-slate-900">
-                                                    {Math.min(indexOfFirstOrder + orders.length, totalOrders)}
-                                                </span>{' '}
-                                                of <span className="font-medium text-slate-900">{totalOrders}</span> orders
+                                                Showing <span className="font-medium text-slate-900">{orders.length}</span> of{' '}
+                                                <span className="font-medium text-slate-900">{totalOrders}</span> orders
                                             </div>
-
-                                            <div className="flex items-center gap-2">
+                                            {nextCursor ? (
                                                 <button
+                                                    type="button"
                                                     className="px-4 py-2 bg-white border border-slate-200 rounded-lg hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
-                                                    onClick={() => paginate(currentPage - 1)}
-                                                    disabled={currentPage === 1}
+                                                    onClick={handleLoadMore}
+                                                    disabled={loading}
                                                 >
-                                                    Previous
+                                                    {loading ? 'Loading…' : 'Load more orders'}
                                                 </button>
-
-                                                <div className="flex gap-1">
-                                                    {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-                                                        let pageNum;
-                                                        if (totalPages <= 5) {
-                                                            pageNum = i + 1;
-                                                        } else if (currentPage <= 3) {
-                                                            pageNum = i + 1;
-                                                        } else if (currentPage >= totalPages - 2) {
-                                                            pageNum = totalPages - 4 + i;
-                                                        } else {
-                                                            pageNum = currentPage - 2 + i;
-                                                        }
-
-                                                        return (
-                                                            <button
-                                                                key={pageNum}
-                                                                className={`w-10 h-10 rounded-lg font-medium transition-all ${currentPage === pageNum
-                                                                        ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-lg'
-                                                                        : 'bg-white border border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50'
-                                                                    }`}
-                                                                onClick={() => paginate(pageNum)}
-                                                            >
-                                                                {pageNum}
-                                                            </button>
-                                                        );
-                                                    })}
-                                                </div>
-
-                                                <button
-                                                    className="px-4 py-2 bg-white border border-slate-200 rounded-lg hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
-                                                    onClick={() => paginate(currentPage + 1)}
-                                                    disabled={currentPage === totalPages}
-                                                >
-                                                    Next
-                                                </button>
-                                            </div>
+                                            ) : (
+                                                <span className="text-sm text-slate-500">End of results</span>
+                                            )}
                                         </div>
                                     </CardContent>
                                 </Card>

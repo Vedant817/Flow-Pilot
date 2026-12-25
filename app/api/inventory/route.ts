@@ -3,6 +3,7 @@ import { Inventory } from "@/models/Inventory";
 import dbConnect from "@/lib/mongodb";
 import { AuthorizationError, requireCapability } from "@/lib/auth";
 import { readJsonObject, RequestValidationError } from "@/lib/validation/request";
+import { CursorError, cursorFromRow, decodeCursor, filterHash, parseLimit, withKeyset } from "@/lib/pagination/cursor";
 import mongoose from 'mongoose';
 import { InventoryMovement } from '@/models/InventoryMovement';
 
@@ -13,8 +14,7 @@ export async function GET(request: NextRequest) {
     try {
         const authCtx = await requireCapability('tenant.inventory.read');
         await dbConnect();
-        const page = Math.max(1, Number(request.nextUrl.searchParams.get('page')) || 1);
-        const limit = Math.min(MAX_PAGE_SIZE, Math.max(1, Number(request.nextUrl.searchParams.get('limit')) || 25));
+        const limit = parseLimit(request.nextUrl.searchParams.get('limit'), { default: 25, max: MAX_PAGE_SIZE });
         const query = request.nextUrl.searchParams.get('q')?.trim().slice(0, 100);
         const category = request.nextUrl.searchParams.get('category')?.trim().slice(0, 80);
         const filter: Record<string, unknown> = { orgId: authCtx.orgId };
@@ -23,11 +23,14 @@ export async function GET(request: NextRequest) {
             const rx = new RegExp(query.replace(ESCAPE_RX, '\\$&'), 'i');
             filter.$or = [{ name: rx }, { category: rx }, { warehouse_location: rx }];
         }
-        const [inventory, total, summaryRows] = await Promise.all([
-            Inventory.find(filter)
+        const sort = [{ field: 'name', dir: 1 as const, type: 'string' as const }];
+        const hash = filterHash({ filter, sort });
+        const cursor = decodeCursor(request.nextUrl.searchParams.get('cursor'), hash);
+        const pageFilter = withKeyset(filter, sort, cursor, 1);
+        const [inventoryPlus, total, summaryRows] = await Promise.all([
+            Inventory.find(pageFilter)
                 .sort({ name: 1, _id: 1 })
-                .skip((page - 1) * limit)
-                .limit(limit)
+                .limit(limit + 1)
                 .lean(),
             Inventory.countDocuments(filter),
             Inventory.aggregate([
@@ -54,13 +57,20 @@ export async function GET(request: NextRequest) {
                 },
             ]),
         ]);
+        const inventory = inventoryPlus.slice(0, limit);
+        const nextCursor = inventoryPlus.length > limit && inventory.length
+            ? cursorFromRow(inventory[inventory.length - 1] as Record<string, any>, sort, hash)
+            : null;
         return NextResponse.json({
             data: inventory,
-            pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
+            pagination: { limit, total, nextCursor },
             summary: summaryRows[0] ?? { totalProducts: 0, totalValue: 0, lowStock: 0, categories: 0 },
         });
     } catch (error) {
         if (error instanceof AuthorizationError) {
+            return NextResponse.json({ error: error.message }, { status: error.status });
+        }
+        if (error instanceof CursorError) {
             return NextResponse.json({ error: error.message }, { status: error.status });
         }
         console.error(error);

@@ -14,6 +14,7 @@ import { persistCanonicalOrder } from '@/lib/orders/create';
 import { rateLimitAsync } from '@/lib/rate-limit';
 import { AuthorizationError, requireCapability } from '@/lib/auth';
 import { readJsonObject, RequestValidationError } from '@/lib/validation/request';
+import { CursorError, cursorFromRow, decodeCursor, filterHash, parseLimit, withKeyset } from '@/lib/pagination/cursor';
 import { addWorkspaceScope } from '@/lib/authorization';
 import { createTrackingCredential } from '@/lib/order-tracking';
 import {
@@ -37,8 +38,7 @@ export async function GET(request: NextRequest) {
     await dbConnect();
 
     const sp = request.nextUrl.searchParams;
-    const page = Math.max(1, parseInt(sp.get('page') ?? '1', 10) || 1);
-    const limit = Math.min(MAX_PAGE_SIZE, Math.max(1, parseInt(sp.get('limit') ?? '25', 10) || 25));
+    const limit = parseLimit(sp.get('limit'), { default: 25, max: MAX_PAGE_SIZE });
     const status = sp.get('status');
     const q = sp.get('q')?.trim();
     const since = sp.get('since');
@@ -52,24 +52,38 @@ export async function GET(request: NextRequest) {
       filter.$or = [{ name: rx }, { email: rx }, { phone: rx }];
     }
 
-    const [orders, total] = await Promise.all([
-      Order.find(filter)
-        .sort({ date: -1, time: -1 })
-        .skip((page - 1) * limit)
-        .limit(limit)
+    const sort = [
+      { field: 'date', dir: -1 as const, type: 'string' as const },
+      { field: 'time', dir: -1 as const, type: 'string' as const },
+    ];
+    const hash = filterHash({ filter, sort });
+    const cursor = decodeCursor(sp.get('cursor'), hash);
+    const pageFilter = withKeyset(filter, sort, cursor, -1);
+
+    const [ordersPlus, total] = await Promise.all([
+      Order.find(pageFilter)
+        .sort({ date: -1, time: -1, _id: -1 })
+        .limit(limit + 1)
         .lean({ virtuals: false }),
       Order.countDocuments(filter),
     ]);
+    const orders = ordersPlus.slice(0, limit);
+    const nextCursor = ordersPlus.length > limit && orders.length
+      ? cursorFromRow(orders[orders.length - 1] as unknown as Record<string, unknown>, sort, hash)
+      : null;
 
     return NextResponse.json(
       {
         data: orders.map((o) => ({ ...o, _id: o._id!.toString() })),
-        pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+        pagination: { limit, total, nextCursor },
       },
       { status: 200 }
     );
   } catch (error) {
     if (error instanceof AuthorizationError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    if (error instanceof CursorError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
     console.error('Error retrieving orders:', error);

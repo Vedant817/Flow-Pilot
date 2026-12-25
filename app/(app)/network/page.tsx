@@ -1,6 +1,6 @@
 'use client';
 
-import { useDeferredValue, useEffect, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle, ArrowDownRight, ArrowUpRight, BadgePoundSterling,
   CircleGauge, Database, Globe2, LoaderCircle, PackageX, RefreshCw,
@@ -44,7 +44,7 @@ interface Overview {
 interface DealerResponse {
   data: Dealer[];
   filters: { countries: string[] };
-  pagination: { page: number; limit: number; total: number; totalPages: number };
+  pagination: { limit: number; total: number; nextCursor: string | null };
 }
 
 const money = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP', maximumFractionDigits: 0 });
@@ -62,7 +62,8 @@ export default function DealerNetworkPage() {
   const [risk, setRisk] = useState('all');
   const [country, setCountry] = useState('');
   const [sort, setSort] = useState('revenue');
-  const [page, setPage] = useState(1);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const cursorRef = useRef<string | null>(null);
   const [tab, setTab] = useState<'overview' | 'accounts' | 'exceptions'>('overview');
   const deferredQuery = useDeferredValue(query);
 
@@ -82,28 +83,42 @@ export default function DealerNetworkPage() {
 
   useEffect(() => { void loadOverview(); }, []);
 
-  useEffect(() => {
-    const params = new URLSearchParams({ page: String(page), limit: '25', sort });
+  const fetchDealers = useCallback(async (append = false, signal?: AbortSignal) => {
+    const params = new URLSearchParams({ limit: '25', sort });
+    if (append && cursorRef.current) params.set('cursor', cursorRef.current);
     if (deferredQuery.trim()) params.set('q', deferredQuery.trim());
     if (risk !== 'all') params.set('risk', risk);
     if (country) params.set('country', country);
-    const controller = new AbortController();
     setDealerError('');
     setDealersLoading(true);
-    fetch(`/api/network/dealers?${params}`, { signal: controller.signal })
-      .then((response) => response.ok ? response.json() : Promise.reject(new Error('Dealer query failed')))
-      .then(setDealers)
-      .catch((error) => {
-        if (!controller.signal.aborted) {
-          console.error(error);
-          setDealerError('Failed to load dealer accounts. Please try again.');
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setDealersLoading(false);
-      });
+    try {
+      const response = await fetch(`/api/network/dealers?${params}`, { signal });
+      if (!response.ok) throw new Error('Dealer query failed');
+      const body = await response.json() as DealerResponse;
+      cursorRef.current = body.pagination.nextCursor;
+      setNextCursor(body.pagination.nextCursor);
+      setDealers((prev) => (append && prev ? { ...body, data: [...prev.data, ...body.data] } : body));
+    } catch (error) {
+      if (!signal?.aborted) {
+        console.error(error);
+        setDealerError('Failed to load dealer accounts. Please try again.');
+      }
+    } finally {
+      if (!signal?.aborted) setDealersLoading(false);
+    }
+  }, [country, deferredQuery, risk, sort]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchDealers(false, controller.signal);
     return () => controller.abort();
-  }, [country, deferredQuery, page, risk, sort, dealerRetry]);
+    // dealerRetry is an imperative retry trigger for the same query.
+  }, [fetchDealers, dealerRetry]);
+
+  const resetDealers = useCallback(() => {
+    cursorRef.current = null;
+    setNextCursor(null);
+  }, []);
 
   if (loading && !overview) {
     return <div className="flex min-h-[70vh] items-center justify-center text-muted-foreground"><LoaderCircle className="mr-2 animate-spin" size={18} /> Loading dealer network…</div>;
@@ -158,10 +173,10 @@ export default function DealerNetworkPage() {
         {tab === 'accounts' && (
           <section className="panel overflow-hidden">
             <div className="flex flex-col gap-3 border-b border-border p-4 lg:flex-row">
-              <label className="relative flex-1"><Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" /><input value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder="Search dealer code or customer…" className="h-9 w-full rounded-md border border-border bg-background pl-9 pr-3 text-xs outline-none focus:border-primary" /></label>
-              <select value={risk} onChange={(event) => { setRisk(event.target.value); setPage(1); }} className="h-9 rounded-md border border-border bg-background px-3 text-xs"><option value="all">All risk levels</option><option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select>
-              <select value={country} onChange={(event) => { setCountry(event.target.value); setPage(1); }} className="h-9 max-w-52 rounded-md border border-border bg-background px-3 text-xs"><option value="">All territories</option>{dealers?.filters.countries.map((item) => <option key={item}>{item}</option>)}</select>
-              <select value={sort} onChange={(event) => setSort(event.target.value)} className="h-9 rounded-md border border-border bg-background px-3 text-xs"><option value="revenue">Revenue</option><option value="riskScore">Risk score</option><option value="outstanding">Outstanding</option><option value="lastOrder">Last order</option></select>
+              <label className="relative flex-1"><Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" /><input value={query} onChange={(event) => { setQuery(event.target.value); resetDealers(); }} placeholder="Search dealer code or customer…" className="h-9 w-full rounded-md border border-border bg-background pl-9 pr-3 text-xs outline-none focus:border-primary" /></label>
+              <select value={risk} onChange={(event) => { setRisk(event.target.value); resetDealers(); }} className="h-9 rounded-md border border-border bg-background px-3 text-xs"><option value="all">All risk levels</option><option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select>
+              <select value={country} onChange={(event) => { setCountry(event.target.value); resetDealers(); }} className="h-9 max-w-52 rounded-md border border-border bg-background px-3 text-xs"><option value="">All territories</option>{dealers?.filters.countries.map((item) => <option key={item}>{item}</option>)}</select>
+              <select value={sort} onChange={(event) => { setSort(event.target.value); resetDealers(); }} className="h-9 rounded-md border border-border bg-background px-3 text-xs"><option value="revenue">Revenue</option><option value="riskScore">Risk score</option><option value="outstanding">Outstanding</option><option value="lastOrder">Last order</option></select>
             </div>
             {dealerError ? (
               <div className="p-5"><p role="alert" className="mb-3 text-rose-400">{dealerError}</p><button onClick={() => setDealerRetry((value) => value + 1)} className="rounded border border-border px-3 py-2">Retry dealer accounts</button></div>
@@ -173,7 +188,7 @@ export default function DealerNetworkPage() {
               <p className="p-5 text-muted-foreground">No dealer accounts match these filters.</p>
             )}
             {!dealerError && !dealersLoading && (
-            <div className="flex items-center justify-between border-t border-border px-5 py-3 text-xs text-muted-foreground"><span>{dealers?.pagination.total.toLocaleString() ?? 0} accounts</span><div className="flex items-center gap-2"><button disabled={page <= 1} onClick={() => setPage((value) => value - 1)} className="rounded border border-border px-3 py-1.5 disabled:opacity-40">Previous</button><span>Page {page} of {dealers?.pagination.totalPages ?? 1}</span><button disabled={page >= (dealers?.pagination.totalPages ?? 1)} onClick={() => setPage((value) => value + 1)} className="rounded border border-border px-3 py-1.5 disabled:opacity-40">Next</button></div></div>
+            <div className="flex items-center justify-between border-t border-border px-5 py-3 text-xs text-muted-foreground"><span>{dealers?.data.length.toLocaleString() ?? 0} shown · {dealers?.pagination.total.toLocaleString() ?? 0} accounts</span>{nextCursor ? <button disabled={dealersLoading} onClick={() => void fetchDealers(true)} className="rounded border border-border px-3 py-1.5 disabled:opacity-40">Load more accounts</button> : <span>End of results</span>}</div>
             )}
           </section>
         )}

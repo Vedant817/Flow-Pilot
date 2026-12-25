@@ -4,6 +4,7 @@ import { PromotionScheme } from '@/models/PromotionScheme';
 import { PromotionAudit } from '@/models/PromotionAudit';
 import { AuthorizationError, requireCapability } from '@/lib/auth';
 import { readJsonObject, RequestValidationError } from '@/lib/validation/request';
+import { CursorError, cursorFromRow, decodeCursor, filterHash, parseLimit, withKeyset } from '@/lib/pagination/cursor';
 import { rateLimitAsync } from '@/lib/rate-limit';
 
 const MAX_PAGE_SIZE = 100;
@@ -19,8 +20,7 @@ export async function GET(request: NextRequest) {
     const authCtx = await requireCapability('tenant.promotions.read');
     await dbConnect();
     const sp = request.nextUrl.searchParams;
-    const page = Math.max(1, parseInt(sp.get('page') ?? '1', 10) || 1);
-    const limit = Math.min(MAX_PAGE_SIZE, Math.max(1, parseInt(sp.get('limit') ?? '25', 10) || 25));
+    const limit = parseLimit(sp.get('limit'), { default: 25, max: MAX_PAGE_SIZE });
     const status = sp.get('status');
     const cohort = sp.get('cohort');
     const q = sp.get('q')?.trim();
@@ -33,21 +33,35 @@ export async function GET(request: NextRequest) {
       filter.$or = [{ code: rx }, { title: rx }];
     }
 
-    const [schemes, total] = await Promise.all([
-      PromotionScheme.find(filter)
-        .sort({ 'limits.validUntil': -1, priority: -1 })
-        .skip((page - 1) * limit)
-        .limit(limit)
+    const sort = [
+      { field: 'limits.validUntil', dir: -1 as const, type: 'date' as const },
+      { field: 'priority', dir: -1 as const, type: 'number' as const },
+    ];
+    const hash = filterHash({ filter, sort });
+    const cursor = decodeCursor(sp.get('cursor'), hash);
+    const pageFilter = withKeyset(filter, sort, cursor, -1);
+
+    const [schemesPlus, total] = await Promise.all([
+      PromotionScheme.find(pageFilter)
+        .sort({ 'limits.validUntil': -1, priority: -1, _id: -1 })
+        .limit(limit + 1)
         .lean(),
       PromotionScheme.countDocuments(filter),
     ]);
+    const schemes = schemesPlus.slice(0, limit);
+    const nextCursor = schemesPlus.length > limit && schemes.length
+      ? cursorFromRow(schemes[schemes.length - 1] as Record<string, any>, sort, hash)
+      : null;
 
     return NextResponse.json({
       data: schemes.map((s: any) => ({ ...s, _id: String(s._id) })),
-      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+      pagination: { limit, total, nextCursor },
     });
   } catch (e) {
     if (e instanceof AuthorizationError) {
+      return NextResponse.json({ error: e.message }, { status: e.status });
+    }
+    if (e instanceof CursorError) {
       return NextResponse.json({ error: e.message }, { status: e.status });
     }
     console.error('GET /api/schemes failed', e);

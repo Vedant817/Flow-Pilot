@@ -134,6 +134,22 @@ export async function ensureQueryIndexes(db: Db): Promise<void> {
     db.collection('tracking_link_rotations').createIndex({ orgId: 1, requestKey: 1 }, { unique: true }),
     db.collection('exceptions').createIndex({ orgId: 1, dedupeKey: 1 }, { unique: true }),
     db.collection('exceptions').createIndex({ orgId: 1, queue: 1, status: 1, ageBaseAt: 1 }),
+    db.collection('inventory').createIndex({ orgId: 1, name: 1, _id: 1 }),
+    db.collection('promotion_schemes').createIndex({ orgId: 1, status: 1, 'limits.validUntil': -1, priority: -1, _id: -1 }),
+    db.collection('coupons').createIndex({ orgId: 1, issuedAt: -1, _id: -1 }),
+    db.collection('errors').createIndex({ orgId: 1, timestamp: -1, _id: -1 }),
+    db.collection('feedback').createIndex({ orgId: 1, createdAt: -1, _id: -1 }),
+    db.collection('order_events').createIndex({ orgId: 1, orderId: 1, at: 1, _id: 1 }),
+    db.collection('orders').createIndex({ orgId: 1, date: -1, time: -1, _id: -1 }),
+    db.collection('orders').createIndex({ orgId: 1, status: 1, date: -1, time: -1, _id: -1 }),
+    db.collection('shipments').createIndex({ orgId: 1, orderId: 1, shippedAt: -1, _id: -1 }),
+    db.collection('return_authorizations').createIndex({ orgId: 1, orderId: 1, requestedAt: -1, _id: -1 }),
+    db.collection('financial_credits').createIndex({ orgId: 1, orderId: 1, createdAt: -1, _id: -1 }),
+    db.collection('allocation_shortages').createIndex({ orgId: 1, orderId: 1, updatedAt: -1, _id: -1 }),
+    db.collection('demo_uci_dealers').createIndex({ sourceId: 1, revenue: -1, _id: -1 }),
+    db.collection('demo_uci_dealers').createIndex({ sourceId: 1, riskScore: -1, _id: -1 }),
+    db.collection('demo_uci_dealers').createIndex({ sourceId: 1, outstanding: -1, _id: -1 }),
+    db.collection('demo_uci_dealers').createIndex({ sourceId: 1, lastOrder: -1, _id: -1 }),
   ];
 
   const results = await Promise.allSettled(ops);

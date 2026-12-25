@@ -8,6 +8,7 @@ type View = {
   order: { status: string; products: Line[] }; shipments: Shipment[]; returns: ReturnCase[];
   credits: Array<{ _id: string; amountMinor: number; currency: string; kind: string }>;
   shortages?: Array<{ _id: string; productId: string | null; shortUnits: number; reason: string }>;
+  nextCursors?: { shipments?: string | null; returns?: string | null; credits?: string | null; shortages?: string | null };
   capabilities: { dispatch: boolean; allocate?: boolean; cancelUnfulfilled?: boolean; requestReturn: boolean; approveReturn: boolean };
 };
 async function read(response: Response) {
@@ -41,6 +42,7 @@ function Operations({ id }: { id: string }) {
   const [feeBps, setFeeBps] = useState('');
   const [taxBps, setTaxBps] = useState('');
   const [pending, setPending] = useState(false);
+  const [loadingSection, setLoadingSection] = useState('');
   const [intent, setIntent] = useState<{ key: string; body: string } | null>(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -49,6 +51,28 @@ function Operations({ id }: { id: string }) {
     });
     return () => controller.abort();
   }, [base]);
+  async function loadMore(section: 'shipments' | 'returns' | 'credits' | 'shortages') {
+    const cursor = view?.nextCursors?.[section];
+    if (!cursor || loadingSection) return;
+    setLoadingSection(section);
+    setError('');
+    try {
+      const params = new URLSearchParams({ limit: '100', [`${section}Cursor`]: cursor });
+      const next = await fetch(`${base}?${params}`).then(read) as View;
+      setView((prev) => prev ? {
+        ...prev,
+        shipments: section === 'shipments' ? [...prev.shipments, ...next.shipments] : prev.shipments,
+        returns: section === 'returns' ? [...prev.returns, ...next.returns] : prev.returns,
+        credits: section === 'credits' ? [...prev.credits, ...next.credits] : prev.credits,
+        shortages: section === 'shortages' ? [...(prev.shortages ?? []), ...(next.shortages ?? [])] : prev.shortages,
+        nextCursors: { ...prev.nextCursors, [section]: next.nextCursors?.[section] ?? null },
+      } : prev);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Failed to load more history.');
+    } finally {
+      setLoadingSection('');
+    }
+  }
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     const body = JSON.stringify({
@@ -83,6 +107,9 @@ function Operations({ id }: { id: string }) {
     ...(view.capabilities.requestReturn ? ['shipment.deliver', 'return.request', 'shipment.rotate_tracking_link'] : []),
     ...(view.capabilities.approveReturn ? ['return.authorize', 'return.reject', 'credit.settle'] : []),
   ];
+  const moreButton = (section: 'shipments' | 'returns' | 'credits' | 'shortages', label: string) => (
+    view.nextCursors?.[section] ? <p className="mt-2"><button type="button" disabled={loadingSection !== ''} onClick={() => void loadMore(section)} className="underline disabled:opacity-50">{loadingSection === section ? 'Loading…' : label}</button></p> : null
+  );
   return <section className="mx-auto max-w-5xl space-y-5 p-4 md:p-8">
     <a href="/orders" className="text-sm underline">Back to orders</a>
     <h1 className="text-2xl font-semibold">Dispatch and authorized returns</h1>
@@ -142,18 +169,19 @@ function Operations({ id }: { id: string }) {
         ? <p className="mt-2 text-sm text-muted-foreground">No recorded shortages for this order.</p>
         : view.shortages!.map(shortage => <p key={shortage._id} className="mt-2 rounded border border-amber-500/40 p-3 text-sm">
           {shortage.productId ?? 'Unmapped product'}: {shortage.shortUnits} short · {shortage.reason.replaceAll('_', ' ')}
-        </p>)}</section>
-    <section><h2 className="font-semibold">Shipments — most recent 100</h2>
+        </p>)}{moreButton('shortages', 'Load more shortages')}</section>
+    <section><h2 className="font-semibold">Shipments — most recent first</h2>
       {view.shipments.map(shipment => <p key={shipment._id} className="mt-2 rounded border p-3 text-sm">
         {shipment._id} · {shipment.carrier} · {shipment.trackingNumber} · {shipment.status}
-      </p>)}</section>
-    <section><h2 className="font-semibold">Return cases — most recent 100</h2>
+      </p>)}{moreButton('shipments', 'Load more shipments')}</section>
+    <section><h2 className="font-semibold">Return cases — most recent first</h2>
       {view.returns.map(record => <div key={record._id} className="mt-2 rounded border p-3 text-sm">
         <p>{record._id} · {record.status} · {record.reason}</p>
         {record.lines.map(line => <p key={line.productId}>{line.productId}: {line.received}/{line.quantity} received</p>)}
-      </div>)}</section>
-    <section><h2 className="font-semibold">Credit memos — most recent 100</h2>
+      </div>)}{moreButton('returns', 'Load more return cases')}</section>
+    <section><h2 className="font-semibold">Credit memos — most recent first</h2>
       {view.credits.map(credit => <p key={credit._id} className="mt-2 text-sm">{credit.kind}: {credit.amountMinor / 100} {credit.currency}</p>)}
+      {moreButton('credits', 'Load more credit memos')}
     </section>
   </section>;
 }

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
 import { Coupon } from '@/models/Coupon';
-import { AuthorizationError, requirePermission } from '@/lib/auth';
+import { AuthorizationError, requireCapability } from '@/lib/auth';
+import { CursorError, cursorFromRow, decodeCursor, filterHash, parseLimit, withKeyset } from '@/lib/pagination/cursor';
 
 const MAX_PAGE_SIZE = 50;
 
@@ -13,14 +14,13 @@ function mask(email: string): string {
 
 export async function GET(req: NextRequest) {
   try {
-    const authCtx = await requirePermission('promotions:write');
+    const authCtx = await requireCapability('tenant.promotions.write');
     await dbConnect();
     const sp = req.nextUrl.searchParams;
     const email = sp.get('email')?.toLowerCase().trim();
     const status = sp.get('status');
     const code = sp.get('code')?.toUpperCase().trim();
-    const page = Math.max(1, parseInt(sp.get('page') ?? '1', 10) || 1);
-    const limit = Math.min(MAX_PAGE_SIZE, Math.max(1, parseInt(sp.get('limit') ?? '25', 10) || 25));
+    const limit = parseLimit(sp.get('limit'), { default: 25, max: MAX_PAGE_SIZE });
     let reveal = sp.get('reveal') === '1';
     const isFinance = authCtx.role === 'admin' || authCtx.role === 'finance';
     if (reveal && !isFinance) reveal = false;
@@ -30,10 +30,19 @@ export async function GET(req: NextRequest) {
     if (status) filter.status = status;
     if (code) filter.code = code;
 
-    const [coupons, total] = await Promise.all([
-      Coupon.find(filter).sort({ issuedAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),
+    const sort = [{ field: 'issuedAt', dir: -1 as const, type: 'date' as const }];
+    const hash = filterHash({ filter, sort });
+    const cursor = decodeCursor(sp.get('cursor'), hash);
+    const pageFilter = withKeyset(filter, sort, cursor, -1);
+
+    const [couponsPlus, total] = await Promise.all([
+      Coupon.find(pageFilter).sort({ issuedAt: -1, _id: -1 }).limit(limit + 1).lean(),
       Coupon.countDocuments(filter),
     ]);
+    const coupons = couponsPlus.slice(0, limit);
+    const nextCursor = couponsPlus.length > limit && coupons.length
+      ? cursorFromRow(coupons[coupons.length - 1] as Record<string, any>, sort, hash)
+      : null;
 
     const data = coupons.map((c: any) => {
       const masked = !reveal;
@@ -45,9 +54,12 @@ export async function GET(req: NextRequest) {
       };
     });
 
-    return NextResponse.json({ data, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } });
+    return NextResponse.json({ data, pagination: { limit, total, nextCursor } });
   } catch (e) {
     if (e instanceof AuthorizationError) {
+      return NextResponse.json({ error: e.message }, { status: e.status });
+    }
+    if (e instanceof CursorError) {
       return NextResponse.json({ error: e.message }, { status: e.status });
     }
     console.error('GET /api/coupons failed', e);

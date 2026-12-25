@@ -2,21 +2,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Error as ErrorModel } from "@/models/Error";
 import dbConnect from "@/lib/mongodb";
-import { AuthorizationError, requirePermission, requireWorkspace } from "@/lib/auth";
+import { AuthorizationError, requireCapability, requirePermission, requireWorkspace } from "@/lib/auth";
+import { CursorError, cursorFromRow, decodeCursor, filterHash, parseLimit, withKeyset } from "@/lib/pagination/cursor";
 
 // GET - Fetch all errors
 export async function GET(request: NextRequest) {
     try {
-        const authCtx = await requireWorkspace();
+        const authCtx = await requireCapability('tenant.errors.read');
         await dbConnect();
 
         // Get query parameters for filtering and pagination
         const { searchParams } = new URL(request.url);
         const type = searchParams.get('type');
         const severity = searchParams.get('severity');
-        const limit = Math.min(100, Math.max(1, parseInt(searchParams.get('limit') || '50') || 50));
-        const page = Math.max(1, parseInt(searchParams.get('page') || '1') || 1);
-        const skip = (page - 1) * limit;
+        const limit = parseLimit(searchParams.get('limit'), { default: 50, max: 100 });
 
         // Build filter object
         const filter: any = { orgId: authCtx.orgId };
@@ -27,28 +26,37 @@ export async function GET(request: NextRequest) {
             filter.severity = severity.toLowerCase();
         }
 
-        // Fetch errors with filtering and pagination
-        const errors = await ErrorModel.find(filter)
-            .sort({ timestamp: -1 })
-            .limit(limit)
-            .skip(skip);
+        const sort = [{ field: 'timestamp', dir: -1 as const, type: 'date' as const }];
+        const hash = filterHash({ filter, sort });
+        const cursor = decodeCursor(searchParams.get('cursor'), hash);
+        const pageFilter = withKeyset(filter, sort, cursor, -1);
 
-        // Get total count for pagination
-        const totalCount = await ErrorModel.countDocuments(filter);
+        const [errorsPlus, totalCount] = await Promise.all([
+            ErrorModel.find(pageFilter)
+                .sort({ timestamp: -1, _id: -1 })
+                .limit(limit + 1),
+            ErrorModel.countDocuments(filter),
+        ]);
+        const errors = errorsPlus.slice(0, limit);
+        const nextCursor = errorsPlus.length > limit && errors.length
+            ? cursorFromRow(errors[errors.length - 1].toObject() as Record<string, any>, sort, hash)
+            : null;
 
         return NextResponse.json({
             success: true,
             data: errors,
             pagination: {
-                currentPage: page,
-                totalPages: Math.ceil(totalCount / limit),
+                limit,
                 totalCount,
-                hasNextPage: page < Math.ceil(totalCount / limit),
-                hasPrevPage: page > 1
+                nextCursor,
+                hasNextPage: nextCursor !== null,
             }
         });
     } catch (error) {
         if (error instanceof AuthorizationError) {
+            return NextResponse.json({ success: false, error: error.message }, { status: error.status });
+        }
+        if (error instanceof CursorError) {
             return NextResponse.json({ success: false, error: error.message }, { status: error.status });
         }
         console.error("Error fetching errors:", error);

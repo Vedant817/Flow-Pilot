@@ -18,7 +18,7 @@ jest.mock('../lib/rate-limit', () => ({
   rateLimitAsync: jest.fn(async () => ({ ok: true })),
 }));
 jest.mock('../models/Order', () => ({
-  Order: { findOne: jest.fn(), create: jest.fn(), findOneAndUpdate: jest.fn(), exists: jest.fn() },
+  Order: { findOne: jest.fn(), create: jest.fn(), findOneAndUpdate: jest.fn(), exists: jest.fn(), find: jest.fn(), countDocuments: jest.fn() },
 }));
 jest.mock('../models/PromotionScheme', () => ({
   PromotionScheme: { find: jest.fn() },
@@ -40,7 +40,7 @@ jest.mock('../lib/promotions/pricing', () => ({
 
 import mongoose from 'mongoose';
 import { NextRequest } from 'next/server';
-import { POST, PUT } from '../app/api/orders/route';
+import { GET, POST, PUT } from '../app/api/orders/route';
 import { Order } from '../models/Order';
 import { PromotionScheme } from '../models/PromotionScheme';
 import { OutboxEvent } from '../models/OutboxEvent';
@@ -142,5 +142,54 @@ describe('transactional order command', () => {
       orderId: 'order-1', expectedStatus: 'pending', status: 'pending fulfillment',
     }))).status).toBe(409);
     expect(timelineCreate).not.toHaveBeenCalled();
+  });
+});
+
+describe('orders list cursor pagination', () => {
+  const rows = [
+    { _id: { toString: () => '507f1f77bcf86cd799439001' }, date: '2026-11-25', time: '10:00' },
+    { _id: { toString: () => '507f1f77bcf86cd799439002' }, date: '2026-11-25', time: '09:00' },
+    { _id: { toString: () => '507f1f77bcf86cd799439003' }, date: '2026-11-24', time: '08:00' },
+  ];
+
+  function mockList() {
+    const chain: any = {
+      sort: jest.fn(() => chain),
+      limit: jest.fn(() => chain),
+      lean: jest.fn(async () => rows),
+      skip: jest.fn(() => { throw new Error('skip must not be used'); }),
+    };
+    (Order.find as jest.Mock).mockReturnValue(chain);
+    (Order.countDocuments as jest.Mock).mockResolvedValue(3);
+    return chain;
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  test('first page is bounded by limit+1 and returns a filter-bound cursor', async () => {
+    const chain = mockList();
+    const response = await GET(new NextRequest('https://app.example/api/orders?limit=2'));
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.data).toHaveLength(2);
+    expect(body.pagination).toMatchObject({ limit: 2, total: 3 });
+    expect(typeof body.pagination.nextCursor).toBe('string');
+    expect(body.pagination.page).toBeUndefined();
+    expect(chain.limit).toHaveBeenCalledWith(3);
+    expect(chain.skip).not.toHaveBeenCalled();
+    expect(chain.sort).toHaveBeenCalledWith({ date: -1, time: -1, _id: -1 });
+  });
+
+  test('a cursor issued for one search cannot be replayed under another', async () => {
+    mockList();
+    const first = await (await GET(new NextRequest('https://app.example/api/orders?limit=2&q=rice'))).json();
+    const replay = await GET(new NextRequest(
+      `https://app.example/api/orders?limit=2&q=sugar&cursor=${first.pagination.nextCursor}`,
+    ));
+    expect(replay.status).toBe(400);
   });
 });

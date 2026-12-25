@@ -9,8 +9,36 @@ import { ReturnAuthorization } from '@/models/ReturnAuthorization';
 import { StockConflict } from '@/lib/inventory/ledger';
 import { resolveIdempotencyKey, IdempotencyError } from '@/lib/orders/idempotency';
 import { createShipment, markShipmentDelivered, requestReturn, decideReturn, receiveReturn, allocateOrder, cancelUnfulfilled, rotateTrackingLink, settleCreditMemo } from '@/lib/orders/operations';
+import { ObjectId } from 'mongodb';
+import { CursorError, cursorFromRow, decodeCursor, filterHash, parseLimit, withKeyset } from '@/lib/pagination/cursor';
 
-export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+function cursorObjectId(id: string) {
+  if (!/^[a-fA-F0-9]{24}$/.test(id)) throw new Error('Invalid cursor id');
+  return new ObjectId(id);
+}
+
+async function pageOperationSection<T extends object>(args: {
+  scope: Record<string, unknown>;
+  field: string;
+  cursorValue: string | null;
+  limit: number;
+  fetch: (filter: Record<string, unknown>) => PromiseLike<T[]>;
+}): Promise<{ rows: T[]; nextCursor: string | null }> {
+  const sort = [{ field: args.field, dir: -1 as const, type: 'date' as const }];
+  const hash = filterHash({ filter: args.scope, sort });
+  const cursor = decodeCursor(args.cursorValue, hash);
+  const pageFilter = withKeyset(args.scope, sort, cursor, -1, cursorObjectId);
+  const rowsPlus = await args.fetch(pageFilter);
+  const rows = rowsPlus.slice(0, args.limit);
+  return {
+    rows,
+    nextCursor: rowsPlus.length > args.limit && rows.length
+      ? cursorFromRow(rows[rows.length - 1] as Record<string, unknown>, sort, hash)
+      : null,
+  };
+}
+
+export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const auth = await requireWorkspace();
     if (!hasPermission(auth.role, 'orders:write') && !hasPermission(auth.role, 'returns:approve')) throw new AuthorizationError('Operational access required', 403);
@@ -20,13 +48,32 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     const order = await Order.findOne({ _id: id, orgId: auth.orgId }).select('products pricing status date time').lean();
     if (!order) throw new StockConflict('Order not found', 404);
     const scope = { orgId: auth.orgId, orderId: id };
-    const [shipments, returns, credits, shortages] = await Promise.all([
-      Shipment.find(scope).sort({ shippedAt: -1 }).limit(100).lean(),
-      ReturnAuthorization.find(scope).sort({ requestedAt: -1 }).limit(100).lean(),
-      mongoose.connection.db!.collection('financial_credits').find(scope).sort({ createdAt: -1 }).limit(100).toArray(),
-      mongoose.connection.db!.collection('allocation_shortages').find(scope).sort({ updatedAt: -1 }).limit(100).toArray(),
+    const limit = parseLimit(request.nextUrl.searchParams.get('limit'), { default: 100, max: 100 });
+    const sp = request.nextUrl.searchParams;
+    const [shipmentsPage, returnsPage, creditsPage, shortagesPage] = await Promise.all([
+      pageOperationSection({
+        scope, field: 'shippedAt', cursorValue: sp.get('shipmentsCursor'), limit,
+        fetch: (filter) => Shipment.find(filter).sort({ shippedAt: -1, _id: -1 }).limit(limit + 1).lean(),
+      }),
+      pageOperationSection({
+        scope, field: 'requestedAt', cursorValue: sp.get('returnsCursor'), limit,
+        fetch: (filter) => ReturnAuthorization.find(filter).sort({ requestedAt: -1, _id: -1 }).limit(limit + 1).lean(),
+      }),
+      pageOperationSection({
+        scope, field: 'createdAt', cursorValue: sp.get('creditsCursor'), limit,
+        fetch: (filter) => mongoose.connection.db!.collection('financial_credits').find(filter).sort({ createdAt: -1, _id: -1 }).limit(limit + 1).toArray(),
+      }),
+      pageOperationSection({
+        scope, field: 'updatedAt', cursorValue: sp.get('shortagesCursor'), limit,
+        fetch: (filter) => mongoose.connection.db!.collection('allocation_shortages').find(filter).sort({ updatedAt: -1, _id: -1 }).limit(limit + 1).toArray(),
+      }),
     ]);
-    return NextResponse.json({ order, shipments, returns, credits, shortages, capabilities: {
+    return NextResponse.json({ order, shipments: shipmentsPage.rows, returns: returnsPage.rows, credits: creditsPage.rows, shortages: shortagesPage.rows, nextCursors: {
+      shipments: shipmentsPage.nextCursor,
+      returns: returnsPage.nextCursor,
+      credits: creditsPage.nextCursor,
+      shortages: shortagesPage.nextCursor,
+    }, capabilities: {
       dispatch: hasPermission(auth.role, 'inventory:write') && hasPermission(auth.role, 'orders:write'),
       allocate: hasPermission(auth.role, 'inventory:write') && hasPermission(auth.role, 'orders:write'),
       cancelUnfulfilled: hasPermission(auth.role, 'inventory:write') && hasPermission(auth.role, 'orders:write'),
@@ -80,6 +127,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   } catch (error) { return failure(error); }
 }
 function failure(error: unknown) {
+  if (error instanceof CursorError) {
+    return NextResponse.json({ error: error.message }, { status: error.status });
+  }
   if (error instanceof AuthorizationError || error instanceof StockConflict || error instanceof IdempotencyError) {
     return NextResponse.json({ error: error.message }, { status: error.status });
   }

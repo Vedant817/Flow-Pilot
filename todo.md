@@ -453,6 +453,28 @@ Code passing unit tests/build/CI is not live-service or production certification
     should verify readiness without broad schema-administration privileges.
   - **Acceptance:** bounded response/memory, explain-plan assertions, stale cursor,
     concurrent insert/delete, deep page and million-record synthetic fixtures.
+  - **Slice landed:** shared filter-bound keyset cursor library
+    (`lib/pagination/cursor.ts`) with `_id` tie-breakers, limit+1 probing and
+    regex-aware filter hashes. Migrated to cursor pagination: orders feed,
+    inventory, promotion schemes, coupons, errors, feedback, order timeline,
+    dealer network, and each order-operation history list (shipments, returns,
+    credits, shortages now carry independent cursors instead of arbitrary
+    100-row truncation). Matching compound indexes were added in
+    `lib/db-indexes.ts`, and the orders/inventory/network/operations UIs now
+    use load-more appends. Customer analytics no longer loads up to 100k
+    orders into the app process: it runs one server-side `$facet` aggregation
+    over the indexed date window (coverage, trends, top-10 frequent/spender
+    lists) while preserving the verified booked-snapshot money rules and
+    reporting explicit completeness. Verified by `tsc --noEmit` clean;
+    focused jest suites for pagination, order command, dealer network,
+    operations history, customer analytics, money consistency, db indexes,
+    route authorization and product-page errors (50 tests). Remaining:
+    live Mongo explain-plan/deep-page/million-record certification and
+    concurrent insert/delete verification on real data (UNVERIFIED);
+    product/deadstock/price-adjustment reports still scan capped in-process;
+    materialized read models and deployment-owned DDL/readiness separation
+    remain; substring regex search semantics on orders/inventory/dealers
+    still need the indexed-search replacement.
 
 ### 16. Structured observability, readiness and SLOs
 

@@ -38,7 +38,7 @@ interface InventoryItem {
 
 interface InventoryResponse {
   data: InventoryItem[];
-  pagination: { page: number; limit: number; total: number; totalPages: number };
+  pagination: { limit: number; total: number; nextCursor: string | null };
   summary: { totalProducts: number; lowStock: number; totalValue: number; categories: number };
 }
 
@@ -55,12 +55,6 @@ interface InventoryRowProps {
   index: number;
   onEdit: (id: string) => void;
   onDelete: (id: string) => void;
-}
-
-interface PaginationProps {
-  currentPage: number;
-  totalPages: number;
-  onPageChange: (page: number) => void;
 }
 
 const ActionButton = memo(({ label, icon, onClick, variant = 'secondary', size = 'md' }: ActionButtonProps) => {
@@ -204,100 +198,6 @@ const InventoryRow = memo(({ item, onEdit, onDelete }: InventoryRowProps) => {
 });
 InventoryRow.displayName = 'InventoryRow';
 
-const Pagination = memo(({ currentPage, totalPages, onPageChange }: PaginationProps) => {
-  const handlePrevious = useCallback(() => {
-    if (currentPage > 1) {
-      onPageChange(currentPage - 1);
-    }
-  }, [currentPage, onPageChange]);
-
-  const handleNext = useCallback(() => {
-    if (currentPage < totalPages) {
-      onPageChange(currentPage + 1);
-    }
-  }, [currentPage, totalPages, onPageChange]);
-
-  const pageNumbers = useMemo(() => {
-    const pages = [];
-    const maxVisiblePages = 5;
-
-    if (totalPages <= maxVisiblePages) {
-      for (let i = 1; i <= totalPages; i++) {
-        pages.push(i);
-      }
-    } else {
-      if (currentPage <= 3) {
-        for (let i = 1; i <= 4; i++) {
-          pages.push(i);
-        }
-        pages.push('...');
-        pages.push(totalPages);
-      } else if (currentPage >= totalPages - 2) {
-        pages.push(1);
-        pages.push('...');
-        for (let i = totalPages - 3; i <= totalPages; i++) {
-          pages.push(i);
-        }
-      } else {
-        pages.push(1);
-        pages.push('...');
-        pages.push(currentPage - 1);
-        pages.push(currentPage);
-        pages.push(currentPage + 1);
-        pages.push('...');
-        pages.push(totalPages);
-      }
-    }
-
-    return pages;
-  }, [currentPage, totalPages]);
-
-  return (
-    <div className="flex gap-2 items-center">
-      <button
-        className={`w-10 h-10 rounded-lg flex items-center justify-center transition-colors ${
-          currentPage === 1 
-            ? 'bg-slate-100 text-slate-400 cursor-not-allowed' 
-            : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-        }`}
-        onClick={handlePrevious}
-        disabled={currentPage === 1}
-      >
-        <ChevronLeft className="w-4 h-4" />
-      </button>
-
-      {pageNumbers.map((page, index) => (
-        <button
-          key={index}
-          className={`w-10 h-10 rounded-lg transition-colors ${
-            page === currentPage 
-              ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-lg' 
-              : page === '...' 
-                ? 'bg-transparent cursor-default text-slate-400' 
-                : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-          }`}
-          onClick={() => typeof page === 'number' && onPageChange(page)}
-          disabled={page === '...'}
-        >
-          {page}
-        </button>
-      ))}
-
-      <button
-        className={`w-10 h-10 rounded-lg flex items-center justify-center transition-colors ${
-          currentPage === totalPages 
-            ? 'bg-slate-100 text-slate-400 cursor-not-allowed' 
-            : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-        }`}
-        onClick={handleNext}
-        disabled={currentPage === totalPages}
-      >
-        <ChevronRight className="w-4 h-4" />
-      </button>
-    </div>
-  );
-});
-Pagination.displayName = 'Pagination';
 
 export default function InventoryPage() {
   const router = useRouter();
@@ -308,9 +208,8 @@ export default function InventoryPage() {
   const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [currentPage, setCurrentPage] = useState(1);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [totalItems, setTotalItems] = useState(0);
-  const [totalPages, setTotalPages] = useState(1);
   const [summary, setSummary] = useState<InventoryResponse['summary']>({
     totalProducts: 0,
     lowStock: 0,
@@ -320,20 +219,18 @@ export default function InventoryPage() {
   const itemsPerPage = 8;
   const deferredSearch = useDeferredValue(searchQuery);
 
-  const fetchInventoryData = useCallback(async () => {
+  const fetchInventoryData = useCallback(async (append = false) => {
     try {
       setLoading(true);
       const apiBase = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, '');
-      const params = new URLSearchParams({
-        page: String(currentPage),
-        limit: String(itemsPerPage),
-      });
+      const params = new URLSearchParams({ limit: String(itemsPerPage) });
+      if (append && nextCursor) params.set('cursor', nextCursor);
       if (deferredSearch.trim()) params.set('q', deferredSearch.trim());
       const url = apiBase ? `${apiBase}/inventory?${params}` : `/api/inventory?${params}`;
       const response = await axios.get<InventoryResponse>(url);
-      setInventoryData(response.data.data);
+      setInventoryData((prev) => (append ? [...prev, ...response.data.data] : response.data.data));
       setTotalItems(response.data.pagination.total);
-      setTotalPages(response.data.pagination.totalPages);
+      setNextCursor(response.data.pagination.nextCursor);
       setSummary(response.data.summary);
       setError('');
     } catch (err) {
@@ -347,23 +244,25 @@ export default function InventoryPage() {
     } finally {
       setLoading(false);
     }
-  }, [currentPage, deferredSearch]);
+  }, [nextCursor, deferredSearch]);
 
   useEffect(() => {
-    fetchInventoryData();
-  }, [fetchInventoryData]);
+    void fetchInventoryData(false);
+    // nextCursor changes from appends must not retrigger a first-page load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deferredSearch]);
 
   const handleSearchChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     setSearchQuery(e.target.value);
-    setCurrentPage(1);
+    setNextCursor(null);
   }, []);
 
   const paginatedInventory = inventoryData;
   const stats = summary;
 
-  const handlePageChange = useCallback((pageNumber: number) => {
-    setCurrentPage(pageNumber);
-  }, []);
+  const handleLoadMore = useCallback(() => {
+    void fetchInventoryData(true);
+  }, [fetchInventoryData]);
 
   const handleAddProduct = useCallback(() => {
     setIsAddProductOpen(true);
@@ -524,7 +423,7 @@ export default function InventoryPage() {
             paginatedInventory.map((item, index) => (
               <InventoryRow
                 key={item._id}
-                index={(currentPage - 1) * itemsPerPage + index}
+                index={index}
                 item={item}
                 onEdit={handleEditProduct}
                 onDelete={handleDeleteProduct}
@@ -558,11 +457,18 @@ export default function InventoryPage() {
                 <div className="text-sm text-slate-600">
                   Showing {paginatedInventory.length} of {totalItems} products
                 </div>
-                <Pagination
-                  currentPage={currentPage}
-                  totalPages={totalPages}
-                  onPageChange={handlePageChange}
-                />
+                {nextCursor ? (
+                  <button
+                    type="button"
+                    onClick={handleLoadMore}
+                    disabled={loading}
+                    className="rounded border border-border px-4 py-2 text-sm hover:bg-accent disabled:opacity-50"
+                  >
+                    {loading ? 'Loading…' : 'Load more products'}
+                  </button>
+                ) : (
+                  <span className="text-sm text-muted-foreground">End of catalog — {totalItems} products</span>
+                )}
               </div>
             </CardContent>
           </Card>
