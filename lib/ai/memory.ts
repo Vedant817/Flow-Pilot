@@ -127,6 +127,15 @@ export async function ingestDocument(
       const control = await sources.findOne(scope, { session });
       if (control?.erasedAt) return;
       await sources.updateOne(scope, { $inc: { version: 1 } }, { upsert: true, session });
+      // Invalidate stale tail chunks when a source shrinks: delete chunks of
+      // this source that are not part of the new version, in the same txn.
+      if (refId) {
+        const freshIds = ops.map((op) => op.replaceOne.filter._id);
+        await col.deleteMany(
+          { orgId: options.orgId, kind, refId, _id: { $nin: freshIds } },
+          { session },
+        );
+      }
       await col.bulkWrite(ops, { ordered: false, session });
     });
   } finally { await session.endSession(); }

@@ -9,6 +9,25 @@ export function canUseTool(role: AppRole | undefined, tool: string) {
   if (FINANCE_TOOLS.has(tool)) return ['admin', 'finance', 'commercial'].includes(normalized);
   return ['orders_overview', 'revenue_series', 'top_products', 'low_stock', 'inventory_value', 'dealer_network', 'reference_catalog'].includes(tool);
 }
+export type ToolPolicyDecision = 'allowed' | 'denied';
+
+/**
+ * Persist the tool-policy decision per candidate tool with each answer, so
+ * provenance shows not just which tools ran but which were refused for the
+ * caller's role.
+ */
+export function toolPolicySnapshot(
+  role: AppRole | undefined,
+  usedTools: string[],
+): Record<string, ToolPolicyDecision> {
+  const candidates = new Set<string>([...PRIVATE_TOOLS, ...FINANCE_TOOLS, ...usedTools]);
+  const snapshot: Record<string, ToolPolicyDecision> = {};
+  for (const tool of candidates) {
+    snapshot[tool] = canUseTool(role, tool) ? 'allowed' : 'denied';
+  }
+  return snapshot;
+}
+
 export function memoryKinds(role: AppRole | undefined): Array<'knowledge' | 'inventory' | 'order' | 'feedback' | 'error'> {
   if (role === 'admin') return ['knowledge', 'inventory', 'order', 'feedback', 'error'];
   if (['finance', 'commercial', 'warehouse', 'operator'].includes(role ?? '')) return ['knowledge', 'inventory', 'order'];

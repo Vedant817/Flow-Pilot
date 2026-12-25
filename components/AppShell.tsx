@@ -67,6 +67,7 @@ const NAV_GROUPS: { group: string; items: NavItem[] }[] = [
     group: 'Trust & Voice',
     items: [
       { label: 'Exceptions', href: '/exceptions', icon: <AlertTriangle size={17} /> },
+      { label: 'AI sources', href: '/admin/ai', icon: <Bot size={17} /> },
       { label: 'Errors', href: '/errors', icon: <AlertTriangle size={17} /> },
       { label: 'Feedback', href: '/feedback', icon: <MessageSquare size={17} /> },
     ],

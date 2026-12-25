@@ -373,6 +373,17 @@ Code passing unit tests/build/CI is not live-service or production certification
     redaction/citation checks are controls, not formal semantic groundedness proof.
   - **Acceptance:** erasure vs pending outbox/embedding race cannot recreate private
     data; forbidden/expired/foreign sources never enter model or response context.
+  - **Slice landed:** `lib/ai/erasure.ts` — tombstone + chunk deletion in one
+    transaction (ingestion checks the tombstone inside its own transaction, so
+    races cannot resurrect erased data), stale tail-chunk invalidation when a
+    source shrinks, bulk expiry for legacy private memory without retention,
+    admin source-erasure/inspection APIs + `/admin/ai` UI (erased sources
+    answer 410 with no chunks), authenticated conversation deletion (owner or
+    workspace admin) with a UI action, and persisted per-answer provenance:
+    answer time, validated citation source ids/versions, tool-policy
+    allowed/denied snapshot, prompt version and model revision. Verified by
+    `ai-erasure` + `conversation-delete` + `ai-governance` suites. Remaining:
+    adversarial PII/groundedness fixtures beyond current controls.
 
 ### 13. AI evaluation and long-lived model execution
 

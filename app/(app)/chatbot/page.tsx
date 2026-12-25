@@ -239,6 +239,22 @@ export default function CopilotPage() {
     void ask(query);
   }
 
+  async function deleteConversation() {
+    if (!conversationId) return;
+    if (!window.confirm('Delete this conversation permanently? This cannot be undone.')) return;
+    try {
+      const response = await fetch(`/api/chatbot?conversationId=${encodeURIComponent(conversationId)}`, { method: 'DELETE' });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error((body as { error?: string }).error || 'Conversation could not be deleted.');
+      }
+      setConversationId(undefined);
+      setMessages([]);
+    } catch (failure) {
+      window.alert(failure instanceof Error ? failure.message : 'Conversation could not be deleted.');
+    }
+  }
+
   return (
     <div className="flex min-h-full flex-col bg-background">
       <div className="border-b border-border px-6 py-4">
@@ -258,6 +274,11 @@ export default function CopilotPage() {
           <div className="hidden items-center gap-4 text-[11px] text-muted-foreground md:flex">
             <span className="flex items-center gap-1.5"><ShieldCheck size={13} /> Numbers stay on cited facts</span>
             <span className="flex items-center gap-1.5"><Database size={13} /> Workspace tools</span>
+            {conversationId && (
+              <button type="button" onClick={() => void deleteConversation()} className="text-rose-300 hover:underline">
+                Delete conversation
+              </button>
+            )}
           </div>
         </div>
       </div>

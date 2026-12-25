@@ -6,7 +6,7 @@ import type { IMessage } from '@/models/Conversation';
 import { streamCopilotResponse, type CopilotContext } from '@/lib/ai/copilot';
 import { rateLimitAsync } from '@/lib/rate-limit';
 import { AuthorizationError, requireCapability } from '@/lib/auth';
-import { redactSensitiveText } from '@/lib/ai/governance';
+import { redactSensitiveText, toolPolicySnapshot } from '@/lib/ai/governance';
 import { getModelInfo } from '@/lib/ai/generator';
 import { deadlineSignal } from '@/lib/ai/runtime';
 
@@ -109,6 +109,11 @@ export async function POST(req: NextRequest) {
             { role: 'assistant', content: fullResponse, timestamp: new Date(), provenance: {
               promptVersion: context?.promptVersion, sourceIds: context?.sources.map(source => source._id),
               toolIds: context?.facts.map(fact => fact.tool), generationMode: context?.generationMode, modelRevision: getModelInfo().revision,
+              answeredAt: new Date().toISOString(),
+              toolPolicy: toolPolicySnapshot(authCtx.role, context?.facts.map(fact => fact.tool) ?? []),
+              sourceVersions: (context?.sources ?? []).map(source => ({
+                id: source._id, version: source.sourceVersion ?? null, generatedAt: source.generatedAt ?? null,
+              })),
             } } as IMessage
           );
           if (conversation.messages.length > 100) {
@@ -124,6 +129,11 @@ export async function POST(req: NextRequest) {
               { role: 'assistant', content: fullResponse, timestamp: new Date(), provenance: {
                 promptVersion: context?.promptVersion, sourceIds: context?.sources.map(source => source._id),
                 toolIds: context?.facts.map(fact => fact.tool), generationMode: context?.generationMode, modelRevision: getModelInfo().revision,
+                answeredAt: new Date().toISOString(),
+                toolPolicy: toolPolicySnapshot(authCtx.role, context?.facts.map(fact => fact.tool) ?? []),
+                sourceVersions: (context?.sources ?? []).map(source => ({
+                  id: source._id, version: source.sourceVersion ?? null, generatedAt: source.generatedAt ?? null,
+                })),
               } },
             ],
             clerkUserId: authCtx.userId,
@@ -149,4 +159,33 @@ export async function POST(req: NextRequest) {
       Connection: 'keep-alive',
     },
   });
+}
+
+/**
+ * Delete one of the caller's own conversations (workspace admins may delete
+ * any conversation in their workspace). Deletion is permanent.
+ */
+export async function DELETE(req: NextRequest) {
+  let authCtx: Awaited<ReturnType<typeof requireCapability>>;
+  try {
+    authCtx = await requireCapability('tenant.copilot.use');
+  } catch (error) {
+    const status = error instanceof AuthorizationError ? error.status : 401;
+    return Response.json({ error: error instanceof Error ? error.message : 'Unauthorized' }, { status });
+  }
+  const conversationId = req.nextUrl.searchParams.get('conversationId');
+  if (!conversationId || !isValidObjectId(conversationId)) {
+    return Response.json({ error: 'A valid conversationId is required' }, { status: 400 });
+  }
+  await dbConnect();
+  const conversation = await Conversation.findOne({ _id: conversationId, orgId: authCtx.orgId });
+  if (!conversation) {
+    return Response.json({ error: 'Conversation not found' }, { status: 404 });
+  }
+  const ownerId = (conversation as { userId?: string }).userId;
+  if (ownerId !== authCtx.userId && authCtx.role !== 'admin') {
+    return Response.json({ error: 'Only the conversation owner or a workspace admin can delete it' }, { status: 403 });
+  }
+  await conversation.deleteOne();
+  return Response.json({ deleted: true, conversationId });
 }
