@@ -14,10 +14,11 @@ import {
   type ShopifyProduct,
 } from '@/lib/shopify/client';
 import type { ShopifyHttp } from '@/lib/shopify/oauth';
+import type { Document } from 'mongodb';
 import { recomputeScoreboard, type RecomputeDb } from '@/lib/scoreboard/recompute';
 
 export interface SyncCollection {
-  findOne(filter: Record<string, unknown>): Promise<Record<string, any> | null>;
+  findOne(filter: Record<string, unknown>): Promise<Document | null>;
   updateOne(
     filter: Record<string, unknown>,
     update: Record<string, unknown>,
@@ -30,12 +31,12 @@ export interface SyncCollection {
     filter: Record<string, unknown>,
     update: Record<string, unknown>,
     options?: Record<string, unknown>,
-  ): Promise<Record<string, any> | null>;
+  ): Promise<Document | null>;
   find(filter: Record<string, unknown>): {
     sort(spec: Record<string, number>): {
-      limit(count: number): { toArray(): Promise<Array<Record<string, any>>> };
+      limit(count: number): { toArray(): Promise<Array<Document>> };
     };
-    toArray(): Promise<Array<Record<string, any>>>;
+    toArray(): Promise<Array<Document>>;
   };
 }
 

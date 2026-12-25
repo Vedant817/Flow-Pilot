@@ -32,7 +32,7 @@ export async function GET(
       .lean();
     const events = eventsPlus.slice(0, limit);
     const nextCursor = eventsPlus.length > limit && events.length
-      ? cursorFromRow(events[events.length - 1] as Record<string, any>, sort, hash)
+      ? cursorFromRow(events[events.length - 1] as unknown as Record<string, unknown>, sort, hash)
       : null;
     return NextResponse.json(
       { data: events, nextCursor },

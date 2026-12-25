@@ -32,8 +32,8 @@ export async function POST(req: NextRequest) {
     ),
   ]);
 
-  const expiredCoupons = (couponRes as any).modifiedCount ?? 0;
-  const expiredSchemes = (schemeRes as any).modifiedCount ?? 0;
+  const expiredCoupons = couponRes.modifiedCount ?? 0;
+  const expiredSchemes = schemeRes.modifiedCount ?? 0;
 
   await PromotionAudit.create({
     orgId: authCtx.orgId,

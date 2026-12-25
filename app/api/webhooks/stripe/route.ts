@@ -11,7 +11,16 @@ import { captureEvent } from '@/lib/analytics/posthog';
 interface StripeEvent {
   id?: string;
   type?: string;
-  data?: { object?: Record<string, any> };
+  data?: {
+    object?: {
+      id?: unknown;
+      customer?: unknown;
+      subscription?: unknown;
+      client_reference_id?: unknown;
+      metadata?: Record<string, unknown>;
+      [key: string]: unknown;
+    };
+  };
 }
 
 export async function POST(req: NextRequest) {

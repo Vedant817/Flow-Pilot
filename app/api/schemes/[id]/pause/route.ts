@@ -2,11 +2,15 @@ import { NextRequest, NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
 import { PromotionScheme } from '@/models/PromotionScheme';
 import { PromotionAudit } from '@/models/PromotionAudit';
-import { requirePermission } from '@/lib/auth';
+import { AuthorizationError, requirePermission } from '@/lib/auth';
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  let authCtx: any;
-  try { authCtx = await requirePermission('promotions:write'); } catch (e: any) { return NextResponse.json({ error: e.message }, { status: e.status || 401 }); }
+  let authCtx: Awaited<ReturnType<typeof requirePermission>>;
+  try { authCtx = await requirePermission('promotions:write'); } catch (e: unknown) {
+    const status = e instanceof AuthorizationError ? e.status : 401;
+    const message = e instanceof Error ? e.message : 'Unauthorized';
+    return NextResponse.json({ error: message }, { status });
+  }
   const { id } = await params;
   await dbConnect();
   const scheme = await PromotionScheme.findOne({ _id: id, orgId: authCtx.orgId });

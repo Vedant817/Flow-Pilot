@@ -10,15 +10,15 @@ export async function rebuildCustomerSignalsForOrg(orgId: string): Promise<{ tot
 
   // First, ensure orderedAt exists for query; fallback to date+time parse in JS per email
   const emails: string[] = await db.collection('orders').distinct(
-    'emailNormalized' as any,
-    { orgId, status: { $ne: 'canceled' } } as any
+    'emailNormalized',
+    { orgId, status: { $ne: 'canceled' } }
   );
   // fallback to email if emailNormalized not backfilled
   let distinct = emails.filter(Boolean) as string[];
   if (distinct.length === 0) {
     distinct = (await db.collection('orders').distinct(
       'email',
-      { orgId, status: { $ne: 'canceled' } } as any
+      { orgId, status: { $ne: 'canceled' } }
     )) as string[];
     distinct = distinct.map((e: string) => e?.toLowerCase().trim()).filter(Boolean);
   }
@@ -40,8 +40,8 @@ export async function rebuildCustomerSignalsForOrg(orgId: string): Promise<{ tot
       .limit(2000)
       .toArray();
     if (!orders.length) continue;
-    const name = (orders[0] as any).name || emailNormalized;
-    const normalizedOrders = orders.map((o: any) => ({
+    const name = String(orders[0].name || emailNormalized);
+    const normalizedOrders = orders.map((o) => ({
       orderedAt: o.orderedAt ? new Date(o.orderedAt) : parseIST(o.date, o.time),
       date: o.date,
       time: o.time,
@@ -130,8 +130,8 @@ export async function refreshCustomerSignalForEmail(emailNormalized: string, org
     await db.collection('customer_signals').deleteOne({ orgId, emailNormalized: normalized });
     return;
   }
-  const name = (orders[0] as any).name || normalized;
-  const normalizedOrders = orders.map((o: any) => ({
+  const name = String(orders[0].name || normalized);
+  const normalizedOrders = orders.map((o) => ({
     orderedAt: o.orderedAt ? new Date(o.orderedAt) : parseIST(o.date, o.time),
     date: o.date,
     time: o.time,

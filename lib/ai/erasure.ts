@@ -1,10 +1,10 @@
 import type { MemoryKind } from './memory';
 
 export interface ErasureCollection {
-  findOne(filter: Record<string, unknown>): Promise<Record<string, any> | null>;
+  findOne(filter: Record<string, unknown>): Promise<Record<string, unknown> | null>;
   find(filter: Record<string, unknown>): {
-    sort(spec: Record<string, number>): { limit(n: number): { toArray(): Promise<Array<Record<string, any>>> } };
-    toArray(): Promise<Array<Record<string, any>>>;
+    sort(spec: Record<string, number>): { limit(n: number): { toArray(): Promise<Array<Record<string, unknown>>> } };
+    toArray(): Promise<Array<Record<string, unknown>>>;
   };
   updateOne(
     filter: Record<string, unknown>,
@@ -109,7 +109,7 @@ export async function listSourceControls(
   db: ErasureDb,
   orgId: string,
   limit = 200,
-): Promise<Array<Record<string, any>>> {
+): Promise<Array<Record<string, unknown>>> {
   return db.collection(CONTROLS)
     .find({ orgId })
     .sort({ updatedAt: -1 })
@@ -122,9 +122,9 @@ export async function inspectSource(
   orgId: string,
   kind: MemoryKind,
   refId: string,
-): Promise<{ erasedAt: Date | null; chunks: Array<Record<string, any>> }> {
+): Promise<{ erasedAt: Date | null; chunks: Array<Record<string, unknown>> }> {
   const control = await db.collection(CONTROLS).findOne({ orgId, kind, refId });
-  if (control?.erasedAt) return { erasedAt: new Date(control.erasedAt), chunks: [] };
+  if (control?.erasedAt) return { erasedAt: new Date(control.erasedAt as string | number | Date), chunks: [] };
   const docs = await db.collection(MEMORY)
     .find({ orgId, kind, refId })
     .sort({ _id: 1 })

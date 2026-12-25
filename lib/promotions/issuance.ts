@@ -1,22 +1,24 @@
 import { createHash, randomUUID } from 'crypto';
 import { matchesSignals } from '@/lib/promotions/engine';
 import { generateCouponCode, generateHoldoutCode, isHoldout } from '@/lib/promotions/hash';
+import type { Document } from 'mongodb';
+import type { IPromotionScheme } from '@/models/PromotionScheme';
 
 export interface IssuanceCursor {
   project(spec: Record<string, number>): IssuanceCursor;
   sort(spec: Record<string, number>): IssuanceCursor;
   limit(n: number): IssuanceCursor;
-  toArray(): Promise<Array<Record<string, any>>>;
+  toArray(): Promise<Array<Document>>;
 }
 
 export interface IssuanceCollection {
-  findOne(filter: Record<string, unknown>): Promise<Record<string, any> | null>;
+  findOne(filter: Record<string, unknown>): Promise<Document | null>;
   find(filter: Record<string, unknown>, options?: Record<string, unknown>): IssuanceCursor;
   findOneAndUpdate(
     filter: Record<string, unknown>,
     update: Record<string, unknown>,
     options?: Record<string, unknown>,
-  ): Promise<Record<string, any> | null>;
+  ): Promise<Document | null>;
   updateOne(
     filter: Record<string, unknown>,
     update: Record<string, unknown>,
@@ -66,7 +68,7 @@ const SIGNAL_PROJECTION = {
   insufficientData: 1,
 };
 
-export function eligibilityVersionOf(scheme: Record<string, any>): string {
+export function eligibilityVersionOf(scheme: { eligibility?: unknown; version?: unknown }): string {
   const hash = createHash('sha256')
     .update(JSON.stringify(scheme.eligibility ?? {}))
     .digest('hex')
@@ -78,7 +80,7 @@ export function eligibilityVersionOf(scheme: Record<string, any>): string {
 export async function planIssuance(
   db: IssuanceDb,
   orgId: string,
-  scheme: Record<string, any>,
+  scheme: IPromotionScheme,
 ): Promise<string[]> {
   const signals = await db
     .collection('customer_signals')
@@ -103,7 +105,7 @@ export async function planIssuance(
   return eligible;
 }
 
-function benefitSnapshot(scheme: Record<string, any>) {
+function benefitSnapshot(scheme: IPromotionScheme) {
   return {
     type: scheme.benefitType,
     valueMinor: scheme.benefitValueMinor,
@@ -167,7 +169,7 @@ export async function runIssuanceSlice(
       return { status: 'cancelled', issued: issuedTotal, holdout: holdoutTotal, failed: failedTotal, totalEligible: Number(claimed.totalEligible ?? 0), lastEmail };
     }
 
-    const scheme = await db.collection('promotion_schemes').findOne({ _id: schemeId, orgId });
+    const scheme = await db.collection('promotion_schemes').findOne({ _id: schemeId, orgId }) as unknown as IPromotionScheme | null;
     if (!scheme) throw new Error('Scheme not found');
     if (scheme.status !== 'active') throw new Error(`Scheme must be active, current ${scheme.status}`);
 
@@ -204,7 +206,7 @@ export async function runIssuanceSlice(
         coupons.find({ orgId, schemeId, emailNormalized: { $in: emails } }).project({ emailNormalized: 1, status: 1 }).toArray(),
         scheme.maxSchemesPerCustomer != null
           ? coupons.find({ orgId, emailNormalized: { $in: emails }, status: { $in: ['issued', 'redeemed'] } }).project({ emailNormalized: 1 }).toArray()
-          : Promise.resolve([] as Array<Record<string, any>>),
+          : Promise.resolve([] as Array<Document>),
       ]);
       const existingByEmail = new Map(existingDocs.map((d) => [String(d.emailNormalized).toLowerCase(), String(d.status)]));
       const perCustomerCount = new Map<string, number>();
@@ -214,8 +216,6 @@ export async function runIssuanceSlice(
       }
 
       const ops: unknown[] = [];
-      let plannedIssued = 0;
-      let plannedHoldout = 0;
       const batchEmails: string[] = [];
       for (const email of emails) {
         if (existingByEmail.has(email)) continue;
@@ -245,7 +245,6 @@ export async function runIssuanceSlice(
           },
         });
         batchEmails.push(email);
-        if (holdoutFlag) plannedHoldout++; else plannedIssued++;
       }
 
       const commitBatch = async (session?: unknown) => {

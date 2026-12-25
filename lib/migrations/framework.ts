@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import { ObjectId } from 'mongodb';
+import { ObjectId, type Document } from 'mongodb';
 import { parseBusinessDateTime } from '@/lib/orders/time';
 import {
   REBUILT_MIGRATION_COLLECTIONS,
@@ -51,8 +51,8 @@ interface Cursor<T> {
 }
 
 export interface MigrationCollection {
-  findOne(filter: Record<string, unknown>): Promise<Record<string, any> | null>;
-  find(filter: Record<string, unknown>): Cursor<Record<string, any>>;
+  findOne(filter: Record<string, unknown>): Promise<Document | null>;
+  find(filter: Record<string, unknown>): Cursor<Document>;
   countDocuments(filter: Record<string, unknown>): Promise<number>;
   updateOne(filter: Record<string, unknown>, update: Record<string, unknown>, options?: { upsert?: boolean }): Promise<unknown>;
   updateMany(filter: Record<string, unknown>, update: Record<string, unknown>): Promise<{ modifiedCount: number }>;
@@ -98,7 +98,7 @@ export async function createMigrationRun(
   return String(result.insertedId);
 }
 
-async function loadRun(db: MigrationDb, runId: string): Promise<Record<string, any>> {
+async function loadRun(db: MigrationDb, runId: string): Promise<Document> {
   const run = await db.collection(RUNS).findOne({ _id: runId });
   if (!run) throw new Error(`Migration run ${runId} not found`);
   return run;

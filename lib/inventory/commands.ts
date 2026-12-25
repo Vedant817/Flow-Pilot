@@ -56,7 +56,7 @@ export async function executeStockCommand(command: StockCommand, existingSession
       }
       const stock = await Inventory.findOne({ _id: command.productId, orgId: command.orgId }).session(session);
       if (!stock) throw new StockConflict('Inventory item not found', 404);
-      if ((stock as Record<string, any>).archived &&
+      if ((stock as unknown as { archived?: unknown }).archived &&
         !['quarantine_release', 'quarantine_scrap', 'quarantine_rework', 'return_damaged'].includes(command.kind)) {
         throw new StockConflict('SKU is archived; physical stock can only be disposed from quarantine', 409);
       }

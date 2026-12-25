@@ -10,10 +10,11 @@ import { computeInrAtRisk } from '@/lib/scoreboard/inr-at-risk';
 import { computeRankScore, computeUrgency } from '@/lib/scoreboard/rank';
 import { buildReasonLine } from '@/lib/scoreboard/reason';
 import type { CostSource } from '@/types/tenant';
+import type { Document } from 'mongodb';
 
 export interface RecomputeCollection {
   find(filter: Record<string, unknown>): {
-    toArray(): Promise<Array<Record<string, any>>>;
+    toArray(): Promise<Array<Document>>;
   };
   updateOne(
     filter: Record<string, unknown>,

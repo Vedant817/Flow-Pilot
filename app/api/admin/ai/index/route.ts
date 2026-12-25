@@ -4,6 +4,7 @@ import { verifyRetrievalIndexes } from '@/lib/ai/memory';
 
 /** Provisioning status for hybrid retrieval indexes (admins only). */
 export async function GET(_req: NextRequest) {
+  void _req;
   try {
     await requireCapability('admin.operate');
     const indexes = await verifyRetrievalIndexes();

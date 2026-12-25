@@ -1,4 +1,5 @@
 import { dbConnect } from '@/lib/mongodb';
+import type { Document } from 'mongodb';
 
 export interface SchemeAnalytics {
   schemeId: string;
@@ -31,8 +32,8 @@ export async function getSchemeAnalytics(orgId: string): Promise<SchemeAnalytics
   const results: SchemeAnalytics[] = [];
 
   for (const s of schemes) {
-    const schemeId = (s as any)._id;
-    const code = (s as any).code;
+    const schemeId = s._id;
+    const code = s.code;
 
     const couponAgg = await db
       .collection('coupons')
@@ -71,22 +72,13 @@ export async function getSchemeAnalytics(orgId: string): Promise<SchemeAnalytics
 
     let revenueMinor = 0;
     let discountCostMinor = 0;
-    const issuedAtMap = new Map<string, Date>();
-    for (const c of redeemedCoupons) {
-      const oid = (c as any).redeemedOrderId;
-      if (oid) {
-        // approximate revenue via order pricing
-        // We do per-order lookup batched
-      }
-    }
-
     // Batched order lookup
-    const orderIds = redeemedCoupons.map((c: any) => c.redeemedOrderId).filter(Boolean);
-    let orders: any[] = [];
+    const orderIds = redeemedCoupons.map((c) => c.redeemedOrderId).filter(Boolean);
+    let orders: Document[] = [];
     if (orderIds.length) {
       orders = await db.collection('orders').find({ orgId, _id: { $in: orderIds } }, { projection: { pricing: 1 } }).toArray();
       for (const o of orders) {
-        const pricing = (o as any).pricing;
+        const pricing = o.pricing as { finalMinor?: unknown; discountMinor?: unknown } | undefined;
         if (pricing) {
           revenueMinor += Number(pricing.finalMinor || 0) + Number(pricing.discountMinor || 0);
           discountCostMinor += Number(pricing.discountMinor || 0);
@@ -96,8 +88,7 @@ export async function getSchemeAnalytics(orgId: string): Promise<SchemeAnalytics
 
     // Holdout orders within 30d window
     // For v1, approximate holdout revenue via holdout customers who ordered within 30d after scheme creation
-    const schemeCreated = (s as any).createdAt ? new Date((s as any).createdAt) : new Date();
-    const windowEnd = new Date(schemeCreated.getTime() + 30 * 86400000);
+    const schemeCreated = s.createdAt ? new Date(s.createdAt as string | number | Date) : new Date();
     const holdoutCoupons = await db
       .collection('coupons')
       .find({ orgId, schemeId, status: 'holdout' }, { projection: { emailNormalized: 1, issuedAt: 1 } })
@@ -107,8 +98,8 @@ export async function getSchemeAnalytics(orgId: string): Promise<SchemeAnalytics
     let holdoutRevenueMinor = 0;
     let holdoutUnverifiedOrders = 0;
     for (const h of holdoutCoupons.slice(0, 100)) {
-      const email = (h as any).emailNormalized;
-      const issuedAt = (h as any).issuedAt ? new Date((h as any).issuedAt) : schemeCreated;
+      const email = h.emailNormalized;
+      const issuedAt = h.issuedAt ? new Date(h.issuedAt as string | number | Date) : schemeCreated;
       const wEnd = new Date(issuedAt.getTime() + 30 * 86400000);
       const docs = await db
         .collection('orders')
@@ -117,11 +108,13 @@ export async function getSchemeAnalytics(orgId: string): Promise<SchemeAnalytics
         .toArray();
       if (docs.length > 0) holdoutOrders++;
       for (const doc of docs) {
-        const pricing = (doc as any).pricing;
+        const pricing = doc.pricing as { finalMinor?: unknown; discountMinor?: unknown } | undefined;
+        const finalMinor = pricing?.finalMinor;
+        const discountMinor = pricing?.discountMinor;
         // Snapshot-only: unverified orders are counted, never estimated.
-        if (pricing && Number.isSafeInteger(pricing.finalMinor) && pricing.finalMinor >= 0 &&
-          (pricing.discountMinor == null || Number.isSafeInteger(pricing.discountMinor))) {
-          holdoutRevenueMinor += Number(pricing.finalMinor) + Number(pricing.discountMinor || 0);
+        if (pricing && Number.isSafeInteger(finalMinor) && (finalMinor as number) >= 0 &&
+          (discountMinor == null || Number.isSafeInteger(discountMinor))) {
+          holdoutRevenueMinor += Number(finalMinor) + Number(discountMinor || 0);
         } else {
           holdoutUnverifiedOrders += 1;
         }
@@ -148,15 +141,6 @@ export async function getSchemeAnalytics(orgId: string): Promise<SchemeAnalytics
     } else if (totalEligible >= 100 && totalEligible < 200) {
       powerWarning = `Small sample (${totalEligible}) — lift estimate noisy.`;
     }
-
-    // Try to override with pre-aggregated stats if available
-    const dailyStats = await db
-      .collection('scheme_daily_stats')
-      .find({ orgId, schemeId })
-      .sort({ date: -1 })
-      .limit(30)
-      .toArray();
-    // Could aggregate dailyStats here; for now keep live calc
 
     results.push({
       schemeId: String(schemeId),

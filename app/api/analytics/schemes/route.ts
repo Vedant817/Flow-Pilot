@@ -4,7 +4,8 @@ import { AuthorizationError, requireWorkspace } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(req: NextRequest) {
+export async function GET(_req: NextRequest) {
+  void _req;
   try {
     const authCtx = await requireWorkspace();
     const data = await getSchemeAnalytics(authCtx.orgId);

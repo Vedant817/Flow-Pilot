@@ -5,6 +5,7 @@ import { computeFreshnessColor, isRecommendationsActive } from '@/lib/scoreboard
 import type { SyncHealth } from '@/types/tenant';
 
 export async function GET(_req: NextRequest) {
+  void _req;
   try {
     const ctx = await requireCapability('tenant.sync.read');
     const conn = await dbConnect();

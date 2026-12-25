@@ -50,6 +50,10 @@ it('scopes every analytics read, including shared holdout emails and foreign red
   expect(result).toMatchObject({
     redeemed: 1, holdout: 1, revenueMinor: 0, holdoutRevenueMinor: 100, holdoutOrders: 1,
   });
-  expect(queries).toHaveLength(7);
+  // Six scoped reads: schemes, coupon aggregate, redeemed coupons, redeemed
+  // orders, holdout coupons, and per-customer holdout orders. (The former
+  // seventh daily-stats read was dead code removed in the #20 lint pass.)
+  expect(queries).toHaveLength(6);
+  expect(queries.some((query) => query.collection === 'scheme_daily_stats')).toBe(false);
   for (const query of queries) expect(query.filter.orgId).toBe('tenant_a');
 });

@@ -65,7 +65,11 @@ export function scoreLexicalCandidates(
     .filter((d) => d.score > 0.15 || d._allTokens)
     .sort((a, b) => b.score - a.score)
     .slice(0, limit * 2)
-    .map(({ _allTokens, ...doc }) => doc);
+    .map((doc) => {
+      const { _allTokens: _omitted, ...rest } = doc;
+      void _omitted;
+      return rest;
+    });
 }
 
 /**
@@ -169,7 +173,7 @@ async function hybridRetrieveInternal(
         { $sort: { score: -1 } },
         { $limit: limit * 4 },
         { $project: { kind: 1, title: 1, text: 1, orgId: 1, expiresAt: 1, sourceVersion: 1, sourceUri: 1, createdAt: 1, score: 1 } },
-      ], { maxTimeMS: 3000 }).toArray() as unknown as Array<Record<string, any>>;
+      ], { maxTimeMS: 3000 }).toArray();
       meta.lexicalSource = 'text-index';
       meta.lexicalCandidates = raw.length;
       tier2 = raw

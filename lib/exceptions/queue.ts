@@ -10,11 +10,11 @@ export class ExceptionAccessError extends Error {
 }
 
 export interface ExceptionCollection {
-  findOne(filter: Record<string, unknown>): Promise<Record<string, any> | null>;
+  findOne(filter: Record<string, unknown>): Promise<Record<string, unknown> | null>;
   find(filter: Record<string, unknown>): {
-    sort(spec: Record<string, number>): { limit(n: number): { toArray(): Promise<Array<Record<string, any>>> } };
-    limit(n: number): { toArray(): Promise<Array<Record<string, any>>> };
-    toArray(): Promise<Array<Record<string, any>>>;
+    sort(spec: Record<string, number>): { limit(n: number): { toArray(): Promise<Array<Record<string, unknown>>> } };
+    limit(n: number): { toArray(): Promise<Array<Record<string, unknown>>> };
+    toArray(): Promise<Array<Record<string, unknown>>>;
   };
   updateOne(
     filter: Record<string, unknown>,
@@ -44,6 +44,12 @@ export function queuesForRole(role: string): ExceptionQueue[] {
 
 const SEVERITY_RANK: Record<ExceptionSeverity, number> = { critical: 0, high: 1, medium: 2, low: 3 };
 
+function dateValue(value: unknown, fallback: Date): Date {
+  if (value instanceof Date) return value;
+  if (typeof value === 'string' || typeof value === 'number') return new Date(value);
+  return fallback;
+}
+
 interface DerivedException {
   queue: ExceptionQueue;
   kind: string;
@@ -58,12 +64,14 @@ interface DerivedException {
   complete: boolean;
 }
 
-function orderDateKey(order: Record<string, any>): string | null {
+function orderDateKey(order: Record<string, unknown>): string | null {
   const requested = order.requestedDeliveryDate;
   if (typeof requested === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(requested)) return requested;
   if (typeof order.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(order.date)) return order.date;
   const placed = order.placedAt ?? order.orderedAt ?? order.createdAt;
-  if (placed) return businessDateTime(new Date(placed)).date;
+  if (placed instanceof Date || typeof placed === 'string' || typeof placed === 'number') {
+    return businessDateTime(new Date(placed)).date;
+  }
   return null;
 }
 
@@ -105,7 +113,7 @@ export async function deriveExceptions(
       sourceId: String(s._id),
       sourcePath: `/orders/${s.orderId}/operations`,
       nextAction: s.reason === 'unmapped_product' ? 'Map the product in the catalog, then allocate' : 'Allocate when stock arrives or cancel the remainder',
-      ageBaseAt: new Date(s.updatedAt ?? s.createdAt ?? now),
+      ageBaseAt: dateValue(s.updatedAt ?? s.createdAt, now),
       complete: shortages.length < 100,
     });
   }
@@ -124,7 +132,7 @@ export async function deriveExceptions(
       sourceId: String(scheme._id),
       sourcePath: '/promotions',
       nextAction: 'Approve or reject with a reason (two-person rule)',
-      ageBaseAt: new Date(scheme.updatedAt ?? scheme.createdAt ?? now),
+      ageBaseAt: dateValue(scheme.updatedAt ?? scheme.createdAt, now),
       complete: approvals.length < 50,
     });
   }
@@ -156,7 +164,8 @@ export async function deriveExceptions(
     .sort({ createdAt: 1 }).limit(50).toArray();
   markComplete('missing_sku_evidence', unmapped.length, 50);
   for (const order of unmapped) {
-    const missing = (order.products ?? []).filter((p: any) => !p.productId).length;
+    const products = (Array.isArray(order.products) ? order.products : []) as Array<Record<string, unknown>>;
+    const missing = products.filter((p) => !p.productId).length;
     if (!missing) continue;
     out.push({
       queue: 'inventory',
@@ -168,7 +177,7 @@ export async function deriveExceptions(
       sourceId: String(order._id),
       sourcePath: `/orders/${order._id}/operations`,
       nextAction: 'Map lines to catalog SKUs before allocation',
-      ageBaseAt: new Date(order.createdAt ?? now),
+      ageBaseAt: dateValue(order.createdAt, now),
       complete: unmapped.length < 50,
     });
   }
@@ -187,7 +196,7 @@ export async function deriveExceptions(
       sourceId: String(item._id),
       sourcePath: '/inventory',
       nextAction: 'Set an approved price or archive the SKU',
-      ageBaseAt: new Date(item.createdAt ?? now),
+      ageBaseAt: dateValue(item.createdAt, now),
       complete: unpriced.length < 50,
     });
   }
@@ -207,7 +216,7 @@ export async function deriveExceptions(
       sourceId: String(job._id),
       sourcePath: '/promotions',
       nextAction: 'Resume or cancel the issuance job',
-      ageBaseAt: new Date(job.startedAt ?? now),
+      ageBaseAt: dateValue(job.startedAt, now),
       complete: issueJobs.length < 20,
     });
   }
@@ -226,7 +235,7 @@ export async function deriveExceptions(
       sourceId: String(event._id),
       sourcePath: '/admin/outbox',
       nextAction: 'Retry from the outbox queue after fixing the cause',
-      ageBaseAt: new Date(event.updatedAt ?? event.createdAt ?? now),
+      ageBaseAt: dateValue(event.updatedAt ?? event.createdAt, now),
       complete: failedOutbox.length < 20,
     });
   }
@@ -245,7 +254,7 @@ export async function deriveExceptions(
       sourceId: String(conn._id),
       sourcePath: '/connect',
       nextAction: 'Reconnect the shop or review the sync error',
-      ageBaseAt: new Date(conn.updatedAt ?? conn.lastSyncAt ?? now),
+      ageBaseAt: dateValue(conn.updatedAt ?? conn.lastSyncAt, now),
       complete: true,
     });
   }
@@ -322,7 +331,7 @@ export async function syncExceptions(
           status: 'resolved',
           updatedAt: now,
           resolutions: [
-            ...(record.resolutions ?? []),
+            ...(Array.isArray(record.resolutions) ? (record.resolutions as unknown[]) : []),
             { byUserId: 'system', action: 'auto_resolved', note: 'Source condition cleared', at: now },
           ],
         },
@@ -377,11 +386,11 @@ export async function listExceptions(
       title: String(row.title),
       severity: row.severity as ExceptionSeverity,
       status: String(row.status),
-      ownerUserId: row.ownerUserId ?? null,
+      ownerUserId: typeof row.ownerUserId === 'string' ? row.ownerUserId : null,
       sourcePath: String(row.sourcePath),
       nextAction: String(row.nextAction),
-      ageMs: Math.max(0, now.getTime() - new Date(row.ageBaseAt).getTime()),
-      resolutions: row.resolutions ?? [],
+      ageMs: Math.max(0, now.getTime() - dateValue(row.ageBaseAt, now).getTime()),
+      resolutions: Array.isArray(row.resolutions) ? (row.resolutions as unknown as ExceptionView['resolutions']) : [],
     }))
     .sort((a, b) =>
       (SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]) || (b.ageMs - a.ageMs));
@@ -417,7 +426,7 @@ export async function actOnException(
           ? { ownerUserId: actor.userId, ownerRole: actor.role }
           : {}),
         resolutions: [
-          ...(record.resolutions ?? []),
+          ...(Array.isArray(record.resolutions) ? (record.resolutions as unknown[]) : []),
           { byUserId: actor.userId, action: input.action, note: input.note?.slice(0, 500), at: now },
         ],
       },

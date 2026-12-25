@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
   const limited = await rateLimitAsync(req, { windowMs: 60_000, max: 60, keyPrefix: 'eligible' });
-  if (!limited.ok) return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429, headers: { 'Retry-After': String(limited.retryAfterSec) } as any });
+  if (!limited.ok) return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429, headers: { 'Retry-After': String(limited.retryAfterSec) } });
 
   const email = req.nextUrl.searchParams.get('email')?.toLowerCase().trim();
   if (!email || !email.includes('@')) return NextResponse.json({ error: 'email query required' }, { status: 400 });
@@ -34,8 +34,8 @@ export async function GET(req: NextRequest) {
       .sort({ priority: -1, 'limits.validFrom': 1, code: 1 })
       .lean();
 
-    const matched: any[] = [];
-    for (const s of activeSchemes as any[]) {
+    const matched: Array<Record<string, unknown>> = [];
+    for (const s of activeSchemes) {
       // check global cap not exceeded
       if (s.limits?.maxRedemptionsGlobal != null && s.counters?.redeemed >= s.limits.maxRedemptionsGlobal) continue;
       const tolerance = s.eligibility?.cadence?.toleranceMultiplier;
@@ -91,7 +91,7 @@ export async function GET(req: NextRequest) {
         insufficientData: signal.insufficientData,
       },
       matched,
-      coupons: coupons.map((c: any) => ({ code: c.code, schemeCode: c.schemeCodeDenorm, status: c.status, expiresAt: c.expiresAt })),
+      coupons: coupons.map((c) => ({ code: c.code, schemeCode: c.schemeCodeDenorm, status: c.status, expiresAt: c.expiresAt })),
     });
   } catch (e) {
     if (e instanceof AuthorizationError) {

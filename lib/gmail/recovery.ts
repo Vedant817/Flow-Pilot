@@ -20,10 +20,11 @@ export const GMAIL_INGESTION_BOUNDS = {
 
 function statusOf(error: unknown): number | undefined {
   if (typeof error !== 'object' || error === null) return undefined;
-  const candidate = error as Record<string, any>;
+  const candidate = error as Record<string, unknown>;
   if (typeof candidate.code === 'number') return candidate.code;
   if (typeof candidate.status === 'number') return candidate.status;
-  if (typeof candidate.response?.status === 'number') return candidate.response.status;
+  const response = candidate.response as Record<string, unknown> | undefined;
+  if (typeof response?.status === 'number') return response.status;
   return undefined;
 }
 

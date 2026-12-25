@@ -9,6 +9,7 @@ import {
 } from '@/lib/billing/stripe';
 
 export async function POST(_req: NextRequest) {
+  void _req;
   try {
     const ctx = await requireCapability('tenant.billing.manage');
     let config;

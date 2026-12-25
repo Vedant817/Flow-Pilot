@@ -13,6 +13,7 @@ import { boundedString, readJsonObject, RequestValidationError } from '@/lib/val
 const KINDS: MemoryKind[] = ['knowledge', 'order', 'inventory', 'feedback', 'error'];
 
 export async function GET(_req: NextRequest) {
+  void _req;
   try {
     const auth = await requireCapability('admin.operate');
     const conn = await dbConnect();

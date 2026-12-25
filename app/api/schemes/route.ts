@@ -9,12 +9,6 @@ import { rateLimitAsync } from '@/lib/rate-limit';
 
 const MAX_PAGE_SIZE = 100;
 
-function maskEmail(email: string): string {
-  const [user, domain] = email.split('@');
-  if (!domain) return '***';
-  return `${user[0]}***@${domain}`;
-}
-
 export async function GET(request: NextRequest) {
   try {
     const authCtx = await requireCapability('tenant.promotions.read');
@@ -50,11 +44,11 @@ export async function GET(request: NextRequest) {
     ]);
     const schemes = schemesPlus.slice(0, limit);
     const nextCursor = schemesPlus.length > limit && schemes.length
-      ? cursorFromRow(schemes[schemes.length - 1] as Record<string, any>, sort, hash)
+      ? cursorFromRow(schemes[schemes.length - 1] as unknown as Record<string, unknown>, sort, hash)
       : null;
 
     return NextResponse.json({
-      data: schemes.map((s: any) => ({ ...s, _id: String(s._id) })),
+      data: schemes.map((s) => ({ ...s, _id: String(s._id) })),
       pagination: { limit, total, nextCursor },
     });
   } catch (e) {
@@ -72,13 +66,15 @@ export async function GET(request: NextRequest) {
 export async function POST(req: NextRequest) {
   const limited = await rateLimitAsync(req, { windowMs: 60_000, max: 10, keyPrefix: 'schemes_post' });
   if (!limited.ok) {
-    return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429, headers: { 'Retry-After': String(limited.retryAfterSec) } as any });
+    return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429, headers: { 'Retry-After': String(limited.retryAfterSec) } });
   }
-  let authCtx: any;
+  let authCtx: Awaited<ReturnType<typeof requireCapability>>;
   try {
     authCtx = await requireCapability('tenant.promotions.write');
-  } catch (e: any) {
-    return NextResponse.json({ error: e.message || 'Unauthorized' }, { status: e.status || 401 });
+  } catch (e: unknown) {
+    const status = e instanceof AuthorizationError ? e.status : 401;
+    const message = e instanceof Error ? e.message : 'Unauthorized';
+    return NextResponse.json({ error: message || 'Unauthorized' }, { status });
   }
 
   try {
@@ -192,10 +188,10 @@ export async function POST(req: NextRequest) {
     });
 
     return NextResponse.json({ scheme: { ...scheme.toObject(), _id: String(scheme._id) } }, { status: 201 });
-  } catch (e: any) {
+  } catch (e: unknown) {
     if (e instanceof RequestValidationError) return NextResponse.json({ error: e.message }, { status: e.status });
     console.error('POST /api/schemes failed', e);
-    if (e?.code === 11000) return NextResponse.json({ error: 'code already exists' }, { status: 409 });
-    return NextResponse.json({ error: e?.message || 'Failed to create scheme' }, { status: 500 });
+    if ((e as { code?: unknown } | null)?.code === 11000) return NextResponse.json({ error: 'code already exists' }, { status: 409 });
+    return NextResponse.json({ error: e instanceof Error ? e.message : 'Failed to create scheme' }, { status: 500 });
   }
 }

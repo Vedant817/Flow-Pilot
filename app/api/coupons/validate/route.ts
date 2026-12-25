@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import type { ObjectId } from 'mongodb';
 import dbConnect from '@/lib/mongodb';
 import { Coupon } from '@/models/Coupon';
 import { PromotionScheme } from '@/models/PromotionScheme';
@@ -10,7 +11,7 @@ import { boundedString, readJsonObject, RequestValidationError } from '@/lib/val
 const GENERIC_REASON = 'Invalid or ineligible code';
 
 interface CouponLean {
-  schemeId?: unknown;
+  schemeId?: ObjectId;
   status?: string;
   expiresAt?: string | Date;
   emailNormalized?: string;
@@ -60,7 +61,7 @@ export async function POST(req: NextRequest) {
     const coupon = await Coupon.findOne({
       orgId: authCtx.orgId,
       code: normalizedCode,
-    }).lean() as any;
+    }).lean() as unknown as CouponLean | null;
     if (!coupon) {
       return NextResponse.json({ valid: false, reason: GENERIC_REASON }, { status: 200 });
     }
@@ -83,12 +84,12 @@ export async function POST(req: NextRequest) {
     const scheme = await PromotionScheme.findOne({
       _id: coupon.schemeId,
       orgId: authCtx.orgId,
-    }).lean() as any;
+    }).lean() as unknown as SchemeLean | null;
     if (!scheme) return NextResponse.json({ valid: false, reason: 'Scheme not found' });
     if (scheme.status !== 'active') return NextResponse.json({ valid: false, reason: `Scheme is ${scheme.status}` });
     if (scheme.limits?.validFrom && new Date(scheme.limits.validFrom) > now) return NextResponse.json({ valid: false, reason: 'Scheme not yet valid' });
     if (scheme.limits?.validUntil && new Date(scheme.limits.validUntil) < now) return NextResponse.json({ valid: false, reason: 'Scheme expired' });
-    if (scheme.limits?.maxRedemptionsGlobal != null && scheme.counters?.redeemed >= scheme.limits.maxRedemptionsGlobal) {
+    if (scheme.limits?.maxRedemptionsGlobal != null && (scheme.counters?.redeemed ?? 0) >= scheme.limits.maxRedemptionsGlobal) {
       return NextResponse.json({ valid: false, reason: 'Global cap reached' });
     }
 
@@ -100,8 +101,8 @@ export async function POST(req: NextRequest) {
 
     const discountMinor = computeDiscount(
       {
-        benefitType: effectiveScheme.benefitType,
-        benefitValueMinor: effectiveScheme.benefitValueMinor,
+        benefitType: effectiveScheme.benefitType ?? '',
+        benefitValueMinor: effectiveScheme.benefitValueMinor ?? 0,
         maxDiscountMinor: effectiveScheme.maxDiscountMinor,
         setupFeeMinor: effectiveScheme.setupFeeMinor,
         minimumOrderValueMinor: effectiveScheme.minimumOrderValueMinor,

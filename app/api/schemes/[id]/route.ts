@@ -11,7 +11,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     await dbConnect();
     const scheme = await PromotionScheme.findOne({ _id: id, orgId: authCtx.orgId }).lean();
     if (!scheme) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-    return NextResponse.json({ scheme: { ...scheme, _id: String((scheme as any)._id) } });
+    return NextResponse.json({ scheme: { ...scheme, _id: String(scheme._id) } });
   } catch (e) {
     if (e instanceof AuthorizationError) {
       return NextResponse.json({ error: e.message }, { status: e.status });
@@ -21,11 +21,13 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 }
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  let authCtx: any;
+  let authCtx: Awaited<ReturnType<typeof requirePermission>>;
   try {
     authCtx = await requirePermission('promotions:write');
-  } catch (e: any) {
-    return NextResponse.json({ error: e.message }, { status: e.status || 401 });
+  } catch (e: unknown) {
+    const status = e instanceof AuthorizationError ? e.status : 401;
+    const message = e instanceof Error ? e.message : 'Unauthorized';
+    return NextResponse.json({ error: message }, { status });
   }
   const { id } = await params;
   const body = await req.json();
@@ -51,7 +53,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
   const before = scheme.toObject();
   // whitelist fields
-  const allowed: any = {};
+  const allowed: Record<string, unknown> = {};
   const fields = ['title', 'description', 'benefitValueMinor', 'maxDiscountMinor', 'minimumOrderValueMinor', 'setupFeeMinor', 'mode', 'priority', 'stackable', 'holdoutPercent', 'eligibility', 'limits', 'status', 'exclusiveGroup'];
   for (const f of fields) if (updates[f] !== undefined) allowed[f] = updates[f];
   // code immutable after creation
@@ -59,12 +61,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   allowed.version = (scheme.version || 0) + 1;
   allowed.updatedBy = authCtx.userId;
 
-  if (allowed.limits?.validFrom && allowed.limits?.validUntil) {
-    const vf = new Date(allowed.limits.validFrom);
-    const vu = new Date(allowed.limits.validUntil);
+  const allowedLimits = allowed.limits as { validFrom?: unknown; validUntil?: unknown } | undefined;
+  if (allowedLimits?.validFrom && allowedLimits?.validUntil) {
+    const vf = new Date(allowedLimits.validFrom as string | number | Date);
+    const vu = new Date(allowedLimits.validUntil as string | number | Date);
     if (vf >= vu) return NextResponse.json({ error: 'validFrom must be before validUntil' }, { status: 400 });
-    allowed.limits.validFrom = vf;
-    allowed.limits.validUntil = vu;
+    allowed.limits = { ...allowedLimits, validFrom: vf, validUntil: vu };
   }
 
   Object.assign(scheme, allowed);

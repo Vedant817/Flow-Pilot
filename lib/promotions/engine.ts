@@ -1,4 +1,4 @@
-import type { IPromotionScheme } from '@/models/PromotionScheme';
+import type { IPromotionScheme, RfmSegment } from '@/models/PromotionScheme';
 import { computeDiscount } from '@/lib/promotions/pricing';
 
 export interface MatchResult {
@@ -6,8 +6,32 @@ export interface MatchResult {
   reason?: string;
 }
 
+export interface PromotionSignal {
+  [key: string]: unknown;
+  insufficientData?: boolean;
+  priceEstimated?: boolean;
+  isRegular?: boolean;
+  isRegularShort?: boolean;
+  updatedAt?: Date | string;
+  isActiveTenured?: boolean;
+  isSlipping?: boolean;
+  isDormantTenured?: boolean;
+  expectedIntervalsExcludedLast?: number | null;
+  expectedInterval?: number;
+  medianInterval?: number;
+  recencyDays: number;
+  frequency: number;
+  tenureDays: number;
+  monetaryUnits: number;
+  monetaryValueMinor: number;
+  segment?: string;
+  isRegularLong?: boolean;
+  cv?: number;
+  madRatio?: number;
+}
+
 export function matchesSignals(
-  signal: any,
+  signal: PromotionSignal | null | undefined,
   eligibility: IPromotionScheme['eligibility'],
   opts?: { toleranceOverride?: number }
 ): boolean {
@@ -59,7 +83,7 @@ export function matchesSignals(
 
   // RFM filter optional
   if (eligibility.rfmSegments && eligibility.rfmSegments.length > 0) {
-    if (!eligibility.rfmSegments.includes(signal.segment)) return false;
+    if (!signal.segment || !eligibility.rfmSegments.includes(signal.segment as RfmSegment)) return false;
   }
 
   // Cadence median range if present
@@ -86,14 +110,14 @@ export function matchesSignals(
   return true;
 }
 
-export function computeEligibilityDetails(signal: any, scheme: IPromotionScheme): MatchResult {
+export function computeEligibilityDetails(signal: PromotionSignal | null | undefined, scheme: IPromotionScheme): MatchResult {
   const ok = matchesSignals(signal, scheme.eligibility, {
     toleranceOverride: scheme.eligibility.cadence?.toleranceMultiplier,
   });
   return { matched: ok };
 }
 
-export function estimateDiscountForScheme(scheme: IPromotionScheme, signal: any): number {
+export function estimateDiscountForScheme(scheme: IPromotionScheme, signal: PromotionSignal): number {
   // Average from verified snapshot monetary only; no invented fallback value.
   const avgOrderValue = signal.frequency > 0 && signal.monetaryValueMinor > 0
     ? Math.round(signal.monetaryValueMinor / signal.frequency)

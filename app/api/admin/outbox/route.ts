@@ -39,7 +39,7 @@ export async function GET(request: NextRequest) {
       oldestPendingAgeMs: oldestPending?.createdAt
         ? Math.max(0, Date.now() - new Date(oldestPending.createdAt).getTime())
         : null,
-      failed: (failed as Array<Record<string, any>>).map((doc) => ({
+      failed: (failed as Array<Record<string, unknown>>).map((doc) => ({
         id: String(doc._id),
         type: doc.type,
         aggregateId: doc.aggregateId,

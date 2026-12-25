@@ -12,7 +12,7 @@ import {
   type IssuanceDb,
 } from '@/lib/promotions/issuance';
 
-function jobSnapshot(job: Record<string, any>) {
+function jobSnapshot(job: Record<string, unknown>) {
   return {
     jobId: String(job._id),
     status: job.status,
@@ -45,7 +45,7 @@ async function runSlice(
 
 export async function POST(req: NextRequest) {
   const limited = await rateLimitAsync(req, { windowMs: 60_000, max: 5, keyPrefix: 'issue' });
-  if (!limited.ok) return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429, headers: { 'Retry-After': String(limited.retryAfterSec) } as any });
+  if (!limited.ok) return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429, headers: { 'Retry-After': String(limited.retryAfterSec) } });
 
   let authCtx: Awaited<ReturnType<typeof requireCapability>>;
   try {
@@ -67,7 +67,7 @@ export async function POST(req: NextRequest) {
     const job = await SchemeIssueJob.findOne({ _id: body.jobId, orgId });
     if (!job) return NextResponse.json({ error: 'Job not found' }, { status: 404 });
     if (job.status === 'completed' || job.status === 'cancelled') {
-      return NextResponse.json(jobSnapshot(job.toObject() as Record<string, any>));
+      return NextResponse.json(jobSnapshot(job.toObject() as unknown as Record<string, unknown>));
     }
     job.cancelRequested = true;
     if (job.status === 'queued' || job.status === 'failed') {
@@ -85,18 +85,18 @@ export async function POST(req: NextRequest) {
       at: new Date(),
       jobId: String(job._id),
     });
-    return NextResponse.json(jobSnapshot(job.toObject() as Record<string, any>));
+    return NextResponse.json(jobSnapshot(job.toObject() as unknown as Record<string, unknown>));
   }
 
   // Resolve scheme for locking (resume path carries only a jobId).
   let schemeId = body?.schemeId as string | undefined;
-  let existingJob: Record<string, any> | null = null;
+  let existingJob: Record<string, unknown> | null = null;
   if (body?.action === 'resume') {
     if (!body.jobId) return NextResponse.json({ error: 'jobId required' }, { status: 400 });
-    existingJob = await SchemeIssueJob.findOne({ _id: body.jobId, orgId }).lean();
+    existingJob = await SchemeIssueJob.findOne({ _id: body.jobId, orgId }).lean() as unknown as Record<string, unknown> | null;
     if (!existingJob) return NextResponse.json({ error: 'Job not found' }, { status: 404 });
     if (existingJob.status === 'completed' || existingJob.status === 'cancelled') {
-      return NextResponse.json(jobSnapshot(existingJob as Record<string, any>), { status: 200 });
+      return NextResponse.json(jobSnapshot(existingJob), { status: 200 });
     }
     schemeId = String(existingJob.schemeId);
   }
@@ -133,7 +133,7 @@ export async function POST(req: NextRequest) {
         failed: 0,
         startedBy: authCtx.userId,
         startedAt: new Date(),
-        eligibilityVersion: eligibilityVersionOf(scheme.toObject() as Record<string, any>),
+        eligibilityVersion: eligibilityVersionOf(scheme.toObject()),
         checkpoint: { lastEmail: null, batches: [] },
       });
       jobId = String(job._id);
@@ -159,9 +159,9 @@ export async function POST(req: NextRequest) {
       job ? jobSnapshot(job) : { jobId, ...result },
       { status: 202 },
     );
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('issue failed', e instanceof Error ? e.name : 'UnknownError');
-    return NextResponse.json({ error: e?.message || 'Issue failed' }, { status: 500 });
+    return NextResponse.json({ error: e instanceof Error ? e.message : 'Issue failed' }, { status: 500 });
   } finally {
     await releaseLock(lockKey, owner).catch(() => {});
   }

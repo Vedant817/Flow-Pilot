@@ -55,7 +55,7 @@ export async function rateLimitAsync(
   let userId: string | null = null;
   try {
     const { getAuthContext } = await import('./auth');
-    const ctx = await getAuthContext().catch(() => null as any);
+    const ctx = await getAuthContext().catch(() => null);
     userId = ctx?.userId ?? null;
   } catch {}
   const ip =
@@ -71,19 +71,18 @@ export async function rateLimitAsync(
   try {
     const { dbConnect } = await import('./mongodb');
     const conn = await dbConnect();
-    const col = conn.connection.db!.collection('rate_limit_buckets');
+    const col = conn.connection.db!.collection<{ key: string; count: number; resetAt: Date; createdAt: Date; updatedAt: Date }>('rate_limit_buckets');
     const now = new Date();
     const resetAt = new Date(windowStart + opts.windowMs);
-    const raw = await col.findOneAndUpdate(
-      { key } as any,
+    const doc = await col.findOneAndUpdate(
+      { key },
       {
         $inc: { count: 1 },
         $setOnInsert: { key, resetAt, createdAt: now },
         $set: { updatedAt: now },
       },
-      { upsert: true, returnDocument: 'after' } as any
+      { upsert: true, returnDocument: 'after' },
     );
-    const doc: any = (raw as any)?.value ?? raw;
     const count = doc?.count ?? 1;
     const remaining = Math.max(0, opts.max - count);
     const ok = count <= opts.max;

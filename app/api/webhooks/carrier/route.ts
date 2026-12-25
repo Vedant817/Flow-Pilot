@@ -70,8 +70,8 @@ export async function POST(req: NextRequest) {
       ? new Date(body.at)
       : undefined;
     const result = await applyTrackingEvent(db as never, {
-      orgId: String((shipment as Record<string, any>).orgId),
-      shipmentId: String((shipment as Record<string, any>)._id),
+      orgId: String(shipment.orgId),
+      shipmentId: String(shipment._id),
       webhookId,
       status,
       at,

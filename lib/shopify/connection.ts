@@ -1,8 +1,9 @@
 import { encryptAccessToken, serializeAccessToken } from '@/lib/shopify/crypto';
+import type { Document } from 'mongodb';
 import { PHASE0_SCOPES, normalizeShopDomain } from '@/lib/shopify/oauth';
 
 export interface ShopifyCollection {
-  findOne(filter: Record<string, unknown>): Promise<Record<string, any> | null>;
+  findOne(filter: Record<string, unknown>): Promise<Document | null>;
   insertOne(doc: Record<string, unknown>): Promise<unknown>;
   updateOne(
     filter: Record<string, unknown>,
@@ -10,7 +11,7 @@ export interface ShopifyCollection {
     options?: { upsert?: boolean },
   ): Promise<unknown>;
   deleteOne(filter: Record<string, unknown>): Promise<unknown>;
-  findOneAndDelete(filter: Record<string, unknown>): Promise<Record<string, any> | null>;
+  findOneAndDelete(filter: Record<string, unknown>): Promise<Document | null>;
 }
 
 export interface ShopifyDb {

@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
         const feedbackPlus = await Feedback.find(pageFilter).sort({ createdAt: -1, _id: -1 }).limit(limit + 1);
         const feedback = feedbackPlus.slice(0, limit);
         const nextCursor = feedbackPlus.length > limit && feedback.length
-            ? cursorFromRow(feedback[feedback.length - 1].toObject() as Record<string, any>, sort, hash)
+            ? cursorFromRow(feedback[feedback.length - 1].toObject() as unknown as Record<string, unknown>, sort, hash)
             : null;
         return NextResponse.json({
             success: true,

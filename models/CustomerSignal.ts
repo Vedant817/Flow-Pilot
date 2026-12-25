@@ -89,8 +89,8 @@ const CustomerSignalSchema = new Schema<ICustomerSignal>(
 
 CustomerSignalSchema.index({ orgId: 1, emailNormalized: 1 }, { unique: true });
 CustomerSignalSchema.index({ orgId: 1, updatedAt: -1 });
-CustomerSignalSchema.index({ medianInterval: 1 }, { partialFilterExpression: { isRegular: true } as any });
-CustomerSignalSchema.index({ recencyDays: 1 }, { partialFilterExpression: { isSlipping: true } as any });
+CustomerSignalSchema.index({ medianInterval: 1 }, { partialFilterExpression: { isRegular: true } as never });
+CustomerSignalSchema.index({ recencyDays: 1 }, { partialFilterExpression: { isSlipping: true } as never });
 CustomerSignalSchema.index({ orgId: 1, isActiveTenured: 1 });
 CustomerSignalSchema.index({ orgId: 1, isDormantTenured: 1 });
 

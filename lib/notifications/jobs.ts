@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import type { Document } from 'mongodb';
 
 export type NotificationTemplate = 'order_shipped' | 'order_delivered' | 'order_allocated';
 
@@ -22,12 +23,12 @@ export interface NotificationSender {
 
 interface NotificationsCollection {
   insertOne(doc: Record<string, unknown>, options?: Record<string, unknown>): Promise<unknown>;
-  findOne(filter: Record<string, unknown>): Promise<Record<string, any> | null>;
+  findOne(filter: Record<string, unknown>): Promise<Document | null>;
   findOneAndUpdate(
     filter: Record<string, unknown>,
     update: Record<string, unknown>,
     options?: Record<string, unknown>,
-  ): Promise<Record<string, any> | null>;
+  ): Promise<Document | null>;
   updateOne(filter: Record<string, unknown>, update: Record<string, unknown>): Promise<unknown>;
 }
 

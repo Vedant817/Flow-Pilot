@@ -88,5 +88,6 @@ test('vercel.json schedules the reconcile cron every six hours', () => {
   };
   expect(config.crons).toEqual([
     { path: '/api/admin/shopify/process', schedule: '0 */6 * * *' },
+    { path: '/api/admin/carrier/process', schedule: '0 */6 * * *' },
   ]);
 });

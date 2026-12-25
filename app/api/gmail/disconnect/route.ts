@@ -3,6 +3,7 @@ import { AuthorizationError, requireCapability } from '@/lib/auth';
 import { deleteGoogleCredential } from '@/lib/integrations/google-credentials';
 
 export async function POST(_req: NextRequest) {
+  void _req;
   try {
     const auth = await requireCapability('admin.gmail.connect');
     const deleted = await deleteGoogleCredential(auth.orgId);

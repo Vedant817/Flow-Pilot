@@ -37,12 +37,10 @@ const InventorySchema = new Schema<IInventory>({
     timestamps: false,
 });
 
-(InventorySchema as any).pre('validate', function (this: any, next: any) {
-    const doc = this as IInventory;
-    if (doc.name && !doc.nameKey) {
-        doc.nameKey = doc.name.toLowerCase().trim();
+InventorySchema.pre('validate', function () {
+    if (this.name && !this.nameKey) {
+        this.nameKey = this.name.toLowerCase().trim();
     }
-    next();
 });
 
 InventorySchema.index({ orgId: 1, name: 1 });

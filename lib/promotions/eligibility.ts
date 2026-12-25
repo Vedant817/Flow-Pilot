@@ -1,5 +1,5 @@
 import { dbConnect } from '@/lib/mongodb';
-import { normalizeEmail, normalizeNameKey } from '@/lib/auth';
+import type { PromotionSignal } from './engine';
 
 // --- Regularity math (winsorized, population stddev, even-n median) ---
 
@@ -80,7 +80,6 @@ export function computeRegularity(distinctIntervalsDays: number[]): RegularityRe
   const isRegularStrict = strict && median >= 7 && median <= 60;
   const isRegularRelaxed = relaxed && median >= 7 && median <= 120;
   // Long-cycle quarterly: 61-120 inclusive closes dead zone 61-74; requires robust thresholds
-  const isRegularLongStrict = cv < 0.35 && madRatio < 0.25 && maxInterval < 2.5 * median && median >= 61 && median <= 120;
   const isSeasonal = (median >= 61 && median <= 120 && cv < 0.35) || (median >= 75 && median <= 120 && cv < 0.5);
 
   const seasonality: RegularityResult['seasonality'] = isSeasonal
@@ -246,7 +245,7 @@ export function computeSignals(
   const regularity = computeRegularity(intervals);
 
   // expected intervals
-  let expectedInterval = regularity.median || 0;
+  const expectedInterval = regularity.median || 0;
   let expectedExcludedLast: number | null = null;
   if (intervals.length >= 4) {
     const excl = intervals.slice(0, -1);
@@ -322,10 +321,10 @@ export function computeSignals(
 }
 
 // Fetch single customer signals from customer_signals or fallback to orders
-export async function fetchCustomerSignals(orgId: string, emailNormalized: string): Promise<any | null> {
+export async function fetchCustomerSignals(orgId: string, emailNormalized: string): Promise<PromotionSignal | null> {
   const conn = await dbConnect();
   const doc = await conn.connection.db!.collection('customer_signals').findOne({ orgId, emailNormalized });
-  if (doc) return doc;
+  if (doc) return doc as unknown as PromotionSignal;
 
   // fallback: build from orders for this email (bounded)
   const normalized = emailNormalized.toLowerCase().trim();
@@ -339,14 +338,14 @@ export async function fetchCustomerSignals(orgId: string, emailNormalized: strin
 
   if (!orders.length) return null;
 
-  const normalizedOrders = orders.map((o: any) => ({
+  const normalizedOrders = orders.map((o) => ({
     orderedAt: o.orderedAt ? new Date(o.orderedAt) : parseIST(o.date, o.time),
     date: o.date,
     time: o.time,
     products: o.products || [],
   }));
 
-  const name = (orders[0] as any).name || emailNormalized;
+  const name = String(orders[0].name || emailNormalized);
   const sig = computeSignals({
     orgId,
     email: emailNormalized,

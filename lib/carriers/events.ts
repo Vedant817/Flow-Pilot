@@ -11,7 +11,7 @@ export interface TrackingEventInput {
 
 interface EventCollection {
   insertOne(doc: Record<string, unknown>): Promise<unknown>;
-  findOne(filter: Record<string, unknown>): Promise<Record<string, any> | null>;
+  findOne(filter: Record<string, unknown>): Promise<Record<string, unknown> | null>;
   updateOne(filter: Record<string, unknown>, update: Record<string, unknown>): Promise<unknown>;
 }
 

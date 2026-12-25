@@ -16,7 +16,14 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(JSON.stringify(body));
 }
 
-async function readJson(req: IncomingMessage): Promise<Record<string, any>> {
+function isChatMessage(value: unknown): value is ChatMessage {
+  if (!value || typeof value !== 'object') return false;
+  const message = value as Record<string, unknown>;
+  return ['system', 'user', 'assistant'].includes(String(message.role)) &&
+    typeof message.content === 'string' && message.content.length <= 4000;
+}
+
+async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   for await (const chunk of req) {
     chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string));
@@ -28,7 +35,7 @@ async function readJson(req: IncomingMessage): Promise<Record<string, any>> {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw Object.assign(new Error('Body must be a JSON object'), { status: 400 });
   }
-  return parsed as Record<string, any>;
+  return parsed as Record<string, unknown>;
 }
 
 function authorized(req: IncomingMessage, secret: string | undefined): boolean {
@@ -85,9 +92,7 @@ export function createAiWorkerHandler(deps: AiWorkerDeps) {
         const body = await readJson(req);
         const messages = body.messages;
         if (!Array.isArray(messages) || messages.length === 0 || messages.length > 50 ||
-          messages.some((m) => !m || typeof m !== 'object' ||
-            !['system', 'user', 'assistant'].includes(String((m as any).role)) ||
-            typeof (m as any).content !== 'string' || (m as any).content.length > 4000)) {
+          messages.some((m) => !isChatMessage(m))) {
           sendJson(res, 400, { error: 'messages must be 1-50 chat messages with content up to 4000 chars' });
           return;
         }

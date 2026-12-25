@@ -6,7 +6,6 @@ import { extractFeedbackDetails } from '@/lib/nlp/extract';
 import { hasExplicitNewOrderRequest, hasUsableOrderLines, hasExistingOrderChangeLanguage } from '@/lib/nlp/order-intent';
 import { parseNewOrder, parseOrderChanges } from '@/lib/nlp/email-orders';
 import { prepareConfirmedEmailOrder } from '@/lib/nlp/order-placement';
-import { ingestDocument } from '@/lib/ai/memory';
 import { Order } from '@/models/Order';
 import { Feedback } from '@/models/Feedback';
 import { Error as ErrorModel } from '@/models/Error';

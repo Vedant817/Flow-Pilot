@@ -1,6 +1,8 @@
 import { dbConnect } from '@/lib/mongodb';
 import type { AppRole } from '@/lib/authorization';
 import { buildOverview, overviewWindow } from '@/lib/analytics/overview';
+import { matchesSignals, type PromotionSignal } from '@/lib/promotions/engine';
+import type { IPromotionScheme } from '@/models/PromotionScheme';
 
 export interface ToolResult {
   tool: string;
@@ -166,6 +168,7 @@ export async function toolInventoryValue(context: ToolContext): Promise<ToolResu
 }
 
 export async function toolDealerNetwork(_context: ToolContext): Promise<ToolResult> {
+  void _context;
   const conn = await dbConnect();
   const db = conn.connection.db!;
   const sourceId = 'uci-online-retail-352';
@@ -217,31 +220,25 @@ export async function toolSchemeEligibility(context: ToolContext, email: string)
   const orgId = context.orgId;
   const normalized = email.toLowerCase().trim();
   // Try customer_signals first (O(1)), fallback to orders aggregation
-  let signal: any = await db.collection('customer_signals').findOne({ orgId, emailNormalized: normalized });
+  let signal: PromotionSignal | null = await db.collection('customer_signals').findOne({ orgId, emailNormalized: normalized }) as unknown as PromotionSignal | null;
   if (!signal) {
     // fallback simple
     const orders = await db.collection('orders').countDocuments({ $or: [{ emailNormalized: normalized }, { email: { $regex: `^${normalized.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' } }] });
     if (orders === 0) return { tool: 'scheme_eligibility', summary: `No customer found for ${email}.`, facts: {} };
-    signal = { email: normalized, frequency: orders };
+    signal = { email: normalized, frequency: orders } as unknown as PromotionSignal;
   }
 
   const now = new Date();
   const activeSchemes = await db.collection('promotion_schemes').find({ orgId, status: 'active', 'limits.validFrom': { $lte: now }, 'limits.validUntil': { $gte: now } }).limit(20).toArray();
-  const matched: any[] = [];
-  // Use matchesSignals if available — dynamic import to avoid cycle
-  let matchesFn: any = null;
-  try {
-    const mod = await import('@/lib/promotions/engine');
-    matchesFn = mod.matchesSignals;
-  } catch {}
-
+  const matched: Array<{ code: unknown; title: unknown; benefitType: unknown }> = [];
   for (const s of activeSchemes) {
-    if (matchesFn) {
+    const eligibility = s.eligibility as IPromotionScheme['eligibility'] | undefined;
+    if (eligibility) {
       try {
-        if (!matchesFn(signal, (s as any).eligibility, { toleranceOverride: (s as any).eligibility?.cadence?.toleranceMultiplier })) continue;
+        if (!matchesSignals(signal as PromotionSignal, eligibility, { toleranceOverride: eligibility.cadence?.toleranceMultiplier })) continue;
       } catch { continue; }
     }
-    matched.push({ code: (s as any).code, title: (s as any).title, benefitType: (s as any).benefitType });
+    matched.push({ code: s.code, title: s.title, benefitType: s.benefitType });
   }
 
   const summary = matched.length
@@ -258,7 +255,7 @@ export async function toolCouponLookup(context: ToolContext, code: string): Prom
   const normalized = code.toUpperCase().trim();
   const coupon = await conn.connection.db!.collection('coupons').findOne({ orgId: context.orgId, code: normalized });
   if (!coupon) return { tool: 'coupon_lookup', summary: `No coupon found for ${code}.`, facts: {} };
-  const masked = `${String((coupon as any).email)[0]}***@${String((coupon as any).email).split('@')[1]}`;
+  const masked = `${String(coupon.email)[0]}***@${String(coupon.email).split('@')[1]}`;
   return {
     tool: 'coupon_lookup',
     summary: `Coupon ${coupon.code} status ${coupon.status}, scheme ${coupon.schemeCodeDenorm}, expires ${new Date(coupon.expiresAt).toLocaleDateString()}, email ${masked}.`,

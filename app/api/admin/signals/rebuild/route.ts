@@ -4,7 +4,7 @@ import { rebuildCustomerSignalsForOrg } from '@/lib/promotions/signals';
 import { PromotionAudit } from '@/models/PromotionAudit';
 import { AuthorizationError, requireCapability } from '@/lib/auth';
 import { rateLimitAsync } from '@/lib/rate-limit';
-import { acquireLock, releaseLock, refreshLock } from '@/lib/distributed-lock';
+import { acquireLock, releaseLock } from '@/lib/distributed-lock';
 
 export const maxDuration = 300;
 
@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
   }
 
   const limited = await rateLimitAsync(req, { windowMs: 60_000, max: 5, keyPrefix: 'signals_rebuild' });
-  if (!limited.ok) return NextResponse.json({ error: 'Rate limit exceeded — rebuild is expensive' }, { status: 429, headers: { 'Retry-After': String(limited.retryAfterSec) } as any });
+  if (!limited.ok) return NextResponse.json({ error: 'Rate limit exceeded — rebuild is expensive' }, { status: 429, headers: { 'Retry-After': String(limited.retryAfterSec) } });
 
   const lockKey = `rebuild:${authCtx.orgId}`;
   const owner = String(authCtx.userId);
@@ -41,9 +41,9 @@ export async function POST(req: NextRequest) {
     });
 
     return NextResponse.json({ orgId, ...result });
-  } catch (e: any) {
-    console.error('rebuild failed', e);
-    return NextResponse.json({ error: e?.message || 'Rebuild failed' }, { status: 500 });
+  } catch (e: unknown) {
+    console.error('rebuild failed', e instanceof Error ? e.name : 'UnknownError');
+    return NextResponse.json({ error: e instanceof Error ? e.message : 'Rebuild failed' }, { status: 500 });
   } finally {
     await releaseLock(lockKey, owner).catch(() => {});
   }

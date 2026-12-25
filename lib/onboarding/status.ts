@@ -15,7 +15,7 @@ export interface OnboardingStatus {
 
 interface OnboardingCollection {
   countDocuments(filter: Record<string, unknown>): Promise<number>;
-  findOne(filter: Record<string, unknown>): Promise<Record<string, any> | null>;
+  findOne(filter: Record<string, unknown>): Promise<Record<string, unknown> | null>;
 }
 
 export interface OnboardingDb {

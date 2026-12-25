@@ -65,7 +65,7 @@ CouponSchema.index({ orgId: 1, schemeId: 1, status: 1 });
 CouponSchema.index({ orgId: 1, schemeId: 1, redeemedAt: -1 });
 CouponSchema.index(
   { orgId: 1, emailNormalized: 1, schemeId: 1 },
-  { unique: true, partialFilterExpression: { status: { $in: ['issued', 'redeemed', 'holdout'] } } as any }
+  { unique: true, partialFilterExpression: { status: { $in: ['issued', 'redeemed', 'holdout'] } } as never }
 );
 CouponSchema.index({ redeemedOrderId: 1 }, { sparse: true });
 CouponSchema.index({ expiresAt: 1 });

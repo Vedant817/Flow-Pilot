@@ -174,22 +174,21 @@ const PromotionSchemeSchema = new Schema<IPromotionScheme>(
 );
 
 // Compound unique per org + code is handled via index below (Mongoose autoIndex). Add pre-validate for window.
-(PromotionSchemeSchema as any).pre('validate', function (this: any, next: any) {
-  const limits = (this as any).limits;
+PromotionSchemeSchema.pre('validate', function () {
+  const limits = this.limits;
   if (limits?.validFrom && limits?.validUntil && limits.validFrom >= limits.validUntil) {
-    return next(new Error('validFrom must be before validUntil'));
+    throw new Error('validFrom must be before validUntil');
   }
   // percent is basis points 0..10000 (0..100%)
-  if ((this as any).benefitType === 'percent' && (this as any).benefitValueMinor > 10000) {
-    return next(new Error('percent benefitValueMinor must be 0..10000 (basis points)'));
+  if (this.benefitType === 'percent' && this.benefitValueMinor > 10000) {
+    throw new Error('percent benefitValueMinor must be 0..10000 (basis points)');
   }
-  next();
 });
 
 // Optimistic concurrency helper index defined in ensureQueryIndexes, but also declare here for Mongoose.
-(PromotionSchemeSchema as any).index({ orgId: 1, code: 1 }, { unique: true, collation: { locale: 'en', strength: 2 } as any });
-(PromotionSchemeSchema as any).index({ status: 1, 'limits.validFrom': 1, 'limits.validUntil': 1 });
-(PromotionSchemeSchema as any).index({ orgId: 1, status: 1 });
+PromotionSchemeSchema.index({ orgId: 1, code: 1 }, { unique: true, collation: { locale: 'en', strength: 2 } });
+PromotionSchemeSchema.index({ status: 1, 'limits.validFrom': 1, 'limits.validUntil': 1 });
+PromotionSchemeSchema.index({ orgId: 1, status: 1 });
 
 export const PromotionScheme: Model<IPromotionScheme> =
   mongoose.models.PromotionScheme || mongoose.model<IPromotionScheme>('PromotionScheme', PromotionSchemeSchema);

@@ -79,7 +79,7 @@ export async function verifyRetrievalIndexes(): Promise<{
   let textIndexPresent = false;
   try {
     const names = await col.listIndexes().toArray();
-    textIndexPresent = names.some((idx: any) => idx.name === 'hybrid_text');
+    textIndexPresent = names.some((idx) => idx.name === 'hybrid_text');
   } catch {
     textIndexPresent = false;
   }

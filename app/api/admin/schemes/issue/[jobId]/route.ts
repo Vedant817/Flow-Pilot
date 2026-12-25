@@ -10,7 +10,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ job
     await dbConnect();
     const job = await SchemeIssueJob.findOne({ _id: jobId, orgId: authCtx.orgId }).lean();
     if (!job) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-    return NextResponse.json({ job: { ...job, _id: String((job as any)._id) } });
+    return NextResponse.json({ job: { ...job, _id: String(job._id) } });
   } catch (error) {
     if (error instanceof AuthorizationError) {
       return NextResponse.json({ error: error.message }, { status: error.status });

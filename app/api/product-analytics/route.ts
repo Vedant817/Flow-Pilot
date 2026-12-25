@@ -9,15 +9,6 @@ interface OrderLean {
     products?: Array<{ name: string; quantity: number; lineValueMinor?: number }>;
 }
 
-interface InventoryLean {
-    _id: unknown;
-    name: string;
-    category: string;
-    quantity: number;
-    price: number;
-    stock_alert_level: number;
-}
-
 import { NextRequest, NextResponse } from "next/server";
 import dbConnect from "@/lib/mongodb";
 import { Order } from "@/models/Order";

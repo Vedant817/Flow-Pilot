@@ -41,12 +41,13 @@ export async function GET(req: NextRequest) {
     ]);
     const coupons = couponsPlus.slice(0, limit);
     const nextCursor = couponsPlus.length > limit && coupons.length
-      ? cursorFromRow(coupons[coupons.length - 1] as Record<string, any>, sort, hash)
+      ? cursorFromRow(coupons[coupons.length - 1] as unknown as Record<string, unknown>, sort, hash)
       : null;
 
-    const data = coupons.map((c: any) => {
+    const data = coupons.map((c) => {
       const masked = !reveal;
-      const { emailNormalized: _emailNormalized, ...safeCoupon } = c;
+      const safeCoupon = { ...c };
+      delete (safeCoupon as { emailNormalized?: unknown }).emailNormalized;
       return {
         ...safeCoupon,
         _id: String(c._id),

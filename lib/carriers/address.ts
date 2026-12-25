@@ -67,7 +67,7 @@ export function validateParcel(input: unknown): ParcelMetadata {
   if (typeof input !== 'object' || Array.isArray(input)) {
     throw new StockConflict('Parcel metadata must be an object', 400);
   }
-  const raw = input as Record<string, any>;
+  const raw = input as Record<string, unknown>;
   const number = (value: unknown, field: string, max: number) => {
     if (value == null) return undefined;
     const parsed = Number(value);

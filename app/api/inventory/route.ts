@@ -59,7 +59,7 @@ export async function GET(request: NextRequest) {
         ]);
         const inventory = inventoryPlus.slice(0, limit);
         const nextCursor = inventoryPlus.length > limit && inventory.length
-            ? cursorFromRow(inventory[inventory.length - 1] as Record<string, any>, sort, hash)
+            ? cursorFromRow(inventory[inventory.length - 1] as unknown as Record<string, unknown>, sort, hash)
             : null;
         return NextResponse.json({
             data: inventory,

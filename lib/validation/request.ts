@@ -1,4 +1,5 @@
 import type { NextRequest } from 'next/server';
+import type { Document } from 'mongodb';
 
 export class RequestValidationError extends Error {
   constructor(message: string, public readonly status: 400 | 413) {
@@ -7,7 +8,7 @@ export class RequestValidationError extends Error {
   }
 }
 
-export type JsonObject = Record<string, any>;
+export type JsonObject = Document;
 
 function isPlainObject(value: unknown): value is JsonObject {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

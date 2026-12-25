@@ -4,6 +4,7 @@ import { runAiEvals } from '@/lib/ai/evals';
 
 /** Release gate: versioned golden/adversarial AI evaluations (admins only). */
 export async function GET(_req: NextRequest) {
+  void _req;
   try {
     await requireCapability('admin.operate');
     const report = runAiEvals();

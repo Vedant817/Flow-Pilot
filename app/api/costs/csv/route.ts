@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
     const windowStart = Math.floor(Date.now() / WINDOW_MS) * WINDOW_MS;
     const key = `cost_csv:${ctx.orgId}:${windowStart}`;
     const resetAt = new Date(windowStart + WINDOW_MS);
-    const raw = await db.collection('rate_limit_buckets').findOneAndUpdate(
+    const raw = await db.collection<{ count: number }>('rate_limit_buckets').findOneAndUpdate(
       { key } as never,
       {
         $inc: { count: 1 },
@@ -51,8 +51,9 @@ export async function POST(req: NextRequest) {
       },
       { upsert: true, returnDocument: 'after' } as never
     );
-    const bucket: any = (raw as any)?.value ?? raw;
-    if ((bucket?.count ?? 1) > 1) {
+    const bucket = raw as unknown as { value?: { count?: number } | null; count?: number } | null;
+    const bucketCount = bucket?.value?.count ?? bucket?.count ?? 1;
+    if (bucketCount > 1) {
       return NextResponse.json(
         { error: 'One cost upload per hour is allowed' },
         { status: 429, headers: { 'Retry-After': String(Math.ceil((resetAt.getTime() - Date.now()) / 1000)) } }

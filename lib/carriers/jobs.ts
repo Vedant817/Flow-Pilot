@@ -1,16 +1,17 @@
 import { randomUUID } from 'crypto';
+import type { Document } from 'mongodb';
 import type { CarrierProvider } from './provider';
 import { withSpan } from '@/lib/observability/telemetry';
 
 export interface CarrierJobCollection {
-  findOne(filter: Record<string, unknown>): Promise<Record<string, any> | null>;
+  findOne(filter: Record<string, unknown>): Promise<Document | null>;
   findOneAndUpdate(
     filter: Record<string, unknown>,
     update: Record<string, unknown>,
     options?: Record<string, unknown>,
-  ): Promise<Record<string, any> | null>;
+  ): Promise<Document | null>;
   updateOne(filter: Record<string, unknown>, update: Record<string, unknown>): Promise<unknown>;
-  insertOne(doc: Record<string, unknown>): Promise<unknown>;
+  insertOne(doc: Record<string, unknown>, options?: Record<string, unknown>): Promise<unknown>;
 }
 
 export interface CarrierJobsDb {
@@ -28,7 +29,7 @@ export async function enqueueLabelJob(
   db: CarrierJobsDb,
   job: { orgId: string; shipmentId: string; requestKey: string; now?: Date; session?: unknown },
 ): Promise<void> {
-  await (db.collection('carrier_jobs') as any).insertOne({
+  await db.collection('carrier_jobs').insertOne({
     orgId: job.orgId,
     shipmentId: job.shipmentId,
     type: 'label.create',
@@ -128,7 +129,7 @@ export async function processCarrierJobs(
 
 async function completeJob(
   db: CarrierJobsDb,
-  job: Record<string, any>,
+  job: Document,
   orgId: string,
   leaseOwner: string,
   labelId: string,

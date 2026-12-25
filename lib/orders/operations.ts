@@ -11,7 +11,7 @@ import { fulfillmentStatus, planAllocation } from './fulfillment';
 import { Inventory } from '@/models/Inventory';
 import { creditForReturnedUnits } from './credits';
 import { allowedOrderTransitions } from './lifecycle';
-import { validateDropoffAddress, validateParcel, type DropoffAddress, type ParcelMetadata } from '@/lib/carriers/address';
+import { validateDropoffAddress, validateParcel } from '@/lib/carriers/address';
 import { enqueueLabelJob } from '@/lib/carriers/jobs';
 import { enqueueNotification } from '@/lib/notifications/jobs';
 import { createTrackingCredential } from '@/lib/order-tracking';
@@ -131,11 +131,11 @@ export async function createShipment(actor: OperationActor, orderId: string, inp
     await enqueueNotification(mongoose.connection.db! as never, {
       orgId: actor.orgId,
       orderId,
-      recipient: String((order as Record<string, any>).email ?? ''),
+      recipient: String(order.email ?? ''),
       template: 'order_shipped',
       shipmentId: String(shipment._id),
       trackingNumber: input.trackingNumber.trim(),
-      optedOut: (order as Record<string, any>).emailNotificationOptOut === true,
+      optedOut: (order as unknown as { emailNotificationOptOut?: unknown }).emailNotificationOptOut === true,
       session,
     });
     await timeline(actor, orderId, 'shipment.created', `Shipment ${shipment._id}`, session);
@@ -160,11 +160,11 @@ export async function markShipmentDelivered(actor: OperationActor, orderId: stri
     await enqueueNotification(mongoose.connection.db! as never, {
       orgId: actor.orgId,
       orderId,
-      recipient: String((deliveredOrder as Record<string, any> | null)?.email ?? ''),
+      recipient: String(deliveredOrder?.email ?? ''),
       template: 'order_delivered',
       shipmentId: String(shipmentId),
-      trackingNumber: String((updated as Record<string, any>).trackingNumber ?? ''),
-      optedOut: (deliveredOrder as Record<string, any> | null)?.emailNotificationOptOut === true,
+      trackingNumber: String(updated.trackingNumber ?? ''),
+      optedOut: (deliveredOrder as unknown as { emailNotificationOptOut?: unknown } | null)?.emailNotificationOptOut === true,
       session,
     });
     await timeline(actor, orderId, 'shipment.delivered', proof.trim(), session);
@@ -572,13 +572,13 @@ export async function settleCreditMemo(
   if (!credit) throw new StockConflict('Credit memo not found', 404);
   const settlement = credit.settlement ?? { status: 'pending' as const, attempts: 0, requestKeys: [] as string[], updatedAt: new Date() };
   if ((settlement.requestKeys ?? []).includes(input.key)) {
-    return { creditId: String((credit as any)._id), settlement, dedup: true };
+    return { creditId: String(credit._id), settlement, dedup: true };
   }
   if (settlement.status === 'confirmed') {
     throw new StockConflict('Credit memo is already settled');
   }
 
-  const requestKey = String((credit as any)._id);
+  const requestKey = String(credit._id);
   let nextSettlement: NonNullable<CreditMemo['settlement']>;
   try {
     const settled = await adapter.settle({
@@ -608,7 +608,7 @@ export async function settleCreditMemo(
     };
   }
   await credits.updateOne(
-    { _id: (credit as any)._id, orgId: actor.orgId },
+    { _id: credit._id, orgId: actor.orgId },
     { $set: { settlement: nextSettlement } },
   );
   return { creditId: requestKey, settlement: nextSettlement, dedup: false };
@@ -680,7 +680,7 @@ export async function archiveSku(
       .countDocuments({ orgId: actor.orgId, productId, reservedUnits: { $gt: 0 } } as never, { session });
     if (openReservations > 0) throw new StockConflict('Cannot archive a SKU with open order reservations');
     const updated = await Inventory.updateOne(
-      { _id: productId, orgId: actor.orgId, __v: (stock as any).__v },
+      { _id: productId, orgId: actor.orgId, __v: (stock as unknown as { __v?: number }).__v },
       { $set: { archived: true, archivedAt: new Date(), archiveReason: input.reason.trim() }, $inc: { __v: 1 } },
       { session },
     );

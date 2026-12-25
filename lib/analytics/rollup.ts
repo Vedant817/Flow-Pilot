@@ -212,7 +212,7 @@ export async function backfillRollups(orgId: string): Promise<number> {
       if (!expectedIds.has(String(row._id))) stale.push(String(row._id));
     }
     for (let index = 0; index < stale.length; index += 1000) {
-      await (db.collection(ROLLUP_COLLECTION) as any)
+      await db.collection<RollupDoc>(ROLLUP_COLLECTION)
         .deleteMany({ orgId, _id: { $in: stale.slice(index, index + 1000) } });
     }
 

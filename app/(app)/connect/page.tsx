@@ -45,7 +45,17 @@ function ConnectForm() {
       return;
     }
     setBusy(true);
-    window.location.href = `/api/shopify/install?shop=${encodeURIComponent(domain)}`;
+    const formEl = document.createElement('form');
+    formEl.method = 'get';
+    formEl.action = '/api/shopify/install';
+    const shopInput = document.createElement('input');
+    shopInput.type = 'hidden';
+    shopInput.name = 'shop';
+    shopInput.value = domain;
+    formEl.appendChild(shopInput);
+    document.body.appendChild(formEl);
+    formEl.submit();
+    formEl.remove();
   };
 
   const disconnect = async () => {

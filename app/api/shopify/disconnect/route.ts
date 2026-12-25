@@ -4,6 +4,7 @@ import { AuthorizationError, requireCapability } from '@/lib/auth';
 import { revokeShopConnection, type ShopifyDb } from '@/lib/shopify/connection';
 
 export async function POST(_req: NextRequest) {
+  void _req;
   try {
     const ctx = await requireCapability('admin.shopify.connect');
     const conn = await dbConnect();

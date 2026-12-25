@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
-import { PromotionScheme } from '@/models/PromotionScheme';
-import { matchesSignals } from '@/lib/promotions/engine';
+import { PromotionScheme, type IPromotionScheme } from '@/models/PromotionScheme';
+import { matchesSignals, type PromotionSignal } from '@/lib/promotions/engine';
 import { computeDiscount } from '@/lib/promotions/pricing';
 import { rateLimitAsync } from '@/lib/rate-limit';
 import { AuthorizationError, requirePermission } from '@/lib/auth';
@@ -9,20 +9,20 @@ import { AuthorizationError, requirePermission } from '@/lib/auth';
 export async function POST(req: NextRequest) {
   const limited = await rateLimitAsync(req, { windowMs: 60_000, max: 5, keyPrefix: 'preview' });
   if (!limited.ok)
-    return NextResponse.json({ error: 'Rate limit exceeded — preview is expensive, max 5/min' }, { status: 429, headers: { 'Retry-After': String(limited.retryAfterSec) } as any });
+    return NextResponse.json({ error: 'Rate limit exceeded — preview is expensive, max 5/min' }, { status: 429, headers: { 'Retry-After': String(limited.retryAfterSec) } });
 
   try {
     const authCtx = await requirePermission('promotions:write');
-    const body = await req.json();
+    const body = await req.json() as Record<string, unknown>;
     // body may be either { schemeId } or inline eligibility to test
     const { schemeId, eligibility } = body ?? {};
     const orgId = authCtx.orgId;
 
     await dbConnect();
 
-    let scheme: any = null;
-    let elig: any = eligibility;
-    let benefitPreview: any = null;
+    let scheme: IPromotionScheme | null = null;
+    let elig = eligibility as IPromotionScheme['eligibility'] | undefined;
+    let benefitPreview: Parameters<typeof computeDiscount>[0] | null = null;
 
     if (schemeId) {
       scheme = await PromotionScheme.findOne({ _id: schemeId, orgId }).lean();
@@ -39,11 +39,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Provide schemeId or eligibility' }, { status: 400 });
     } else {
       benefitPreview = {
-        benefitType: body.benefitType || 'percent',
-        benefitValueMinor: body.benefitValueMinor ?? 500,
-        maxDiscountMinor: body.maxDiscountMinor,
-        minimumOrderValueMinor: body.minimumOrderValueMinor,
-        setupFeeMinor: body.setupFeeMinor,
+        benefitType: typeof body.benefitType === 'string' ? body.benefitType : 'percent',
+        benefitValueMinor: typeof body.benefitValueMinor === 'number' ? body.benefitValueMinor : 500,
+        maxDiscountMinor: typeof body.maxDiscountMinor === 'number' ? body.maxDiscountMinor : undefined,
+        minimumOrderValueMinor: typeof body.minimumOrderValueMinor === 'number' ? body.minimumOrderValueMinor : undefined,
+        setupFeeMinor: typeof body.setupFeeMinor === 'number' ? body.setupFeeMinor : undefined,
       };
     }
 
@@ -81,21 +81,21 @@ export async function POST(req: NextRequest) {
 
     // Mock eligibility for preview: reuse matchesSignals
     for (const sig of signals) {
-      if (elig.excludeEstimated && (sig as any).priceEstimated) {
+      if (elig.excludeEstimated && sig.priceEstimated) {
         priceEstimatedFiltered++;
         continue;
       }
       const tol = elig.cadence?.toleranceMultiplier ?? 1.5;
-      const ok = matchesSignals(sig as any, elig, { toleranceOverride: tol });
+      const ok = matchesSignals(sig as unknown as PromotionSignal, elig, { toleranceOverride: tol });
       if (!ok) continue;
       matched++;
-      if ((sig as any).isRegular) byCohort.regular++;
-      if ((sig as any).isActiveTenured) byCohort.active_tenured++;
-      if ((sig as any).isSlipping) byCohort.slipping++;
-      if ((sig as any).isDormantTenured) byCohort.dormant_tenured++;
+      if (sig.isRegular) byCohort.regular++;
+      if (sig.isActiveTenured) byCohort.active_tenured++;
+      if (sig.isSlipping) byCohort.slipping++;
+      if (sig.isDormantTenured) byCohort.dormant_tenured++;
 
       // estimate discount per customer
-      const avgOrder = (sig as any).frequency > 0 ? Math.round((sig as any).monetaryValueMinor / (sig as any).frequency) : 50000;
+      const avgOrder = sig.frequency > 0 ? Math.round(sig.monetaryValueMinor / sig.frequency) : 50000;
       const disc = computeDiscount(
         {
           benefitType: benefitPreview.benefitType,

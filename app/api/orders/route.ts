@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import mongoose from 'mongoose';
 import dbConnect from '@/lib/mongodb';
 import { Order, type IOrder } from '@/models/Order';
+import type { HydratedDocument } from 'mongoose';
+import type { ICoupon } from '@/models/Coupon';
+import type { IPromotionScheme } from '@/models/PromotionScheme';
 import { PromotionScheme } from '@/models/PromotionScheme';
 import { Coupon } from '@/models/Coupon';
 import { PromotionAudit } from '@/models/PromotionAudit';
@@ -101,7 +104,7 @@ export async function POST(req: NextRequest) {
   }
   const limited = await rateLimitAsync(req, { windowMs: 60_000, max: 60, keyPrefix: 'orders_post' });
   if (!limited.ok) {
-    return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429, headers: { 'Retry-After': String(limited.retryAfterSec) } as any });
+    return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429, headers: { 'Retry-After': String(limited.retryAfterSec) } });
   }
 
   let idempotencyKey: string | undefined;
@@ -148,13 +151,13 @@ export async function POST(req: NextRequest) {
 
     const existing = await Order.findOne({ orgId, idempotencyKey }).select('+requestHash').lean();
     if (existing) {
-      if ((existing as any).requestHash !== requestHash) {
+      if ((existing as unknown as { requestHash?: string }).requestHash !== requestHash) {
         return NextResponse.json(
           { error: 'Idempotency-Key was already used for a different order' },
           { status: 409 }
         );
       }
-      return NextResponse.json({ order: { ...existing, _id: String((existing as any)._id) }, dedup: true }, { status: 200 });
+      return NextResponse.json({ order: { ...existing, _id: String(existing._id) }, dedup: true }, { status: 200 });
     }
 
     const { orderValueMinor, priceSource, productsWithSnapshot } = await priceOrder(orgId, products);
@@ -163,16 +166,16 @@ export async function POST(req: NextRequest) {
     const { date: dateStr, time: timeStr } = businessDateTime(orderedAtDate);
 
     // Attempt transactional path
-    let createdOrder: any = null;
+    let createdOrder: HydratedDocument<IOrder> | null = null;
 
     const doCreate = async (session: mongoose.ClientSession) => {
       let discountMinor = 0;
-      let appliedCoupon: any = undefined;
-      let couponDoc: any = null;
-      let schemeDoc: any = null;
+      let appliedCoupon: NonNullable<IOrder['appliedCoupon']> | undefined = undefined;
+      let couponDoc: HydratedDocument<ICoupon> | null = null;
+      let schemeDoc: IPromotionScheme | null = null;
       const restoreCoupon = async () => {
         if (!couponDoc) return;
-        await (Coupon as any).updateOne(
+        await Coupon.updateOne(
           { _id: couponDoc._id, orgId },
           { $set: { status: 'issued' }, $unset: { redeemedAt: 1 } },
           session ? { session } : undefined
@@ -182,19 +185,19 @@ export async function POST(req: NextRequest) {
       if (normalizedCouponCode) {
         const now = new Date();
         // Find and redeem coupon atomically (status issued + expiresAt > now + email match)
-        const couponQuery: any = { orgId, code: normalizedCouponCode, status: 'issued', expiresAt: { $gt: now } };
+        const couponQuery: Record<string, unknown> = { orgId, code: normalizedCouponCode, status: 'issued', expiresAt: { $gt: now } };
         if (emailNormalized) couponQuery.emailNormalized = emailNormalized;
         // Use session if provided
-        const couponOpts: any = session ? { session, new: true } : { new: true };
+        const couponOpts = session ? { session, new: true } : { new: true };
         // We need findOneAndUpdate with filter including emailNormalized if present, else just code
         // To handle clerkUserId binding, we also check after
-        couponDoc = await (Coupon as any).findOneAndUpdate(
+        couponDoc = await Coupon.findOneAndUpdate(
           couponQuery,
           { $set: { status: 'redeemed', redeemedAt: now } },
           couponOpts
         );
         if (!couponDoc) {
-          const exists = await (Coupon as any).findOne({ orgId, code: normalizedCouponCode }).lean();
+          const exists = await Coupon.findOne({ orgId, code: normalizedCouponCode }).lean();
           if (!exists) throw Object.assign(new Error('Invalid coupon'), { status: 400 });
           if (exists.status !== 'issued') throw Object.assign(new Error(`Coupon is ${exists.status}`), { status: 409 });
           if (new Date(exists.expiresAt) < now) throw Object.assign(new Error('Coupon expired'), { status: 409 });
@@ -213,7 +216,7 @@ export async function POST(req: NextRequest) {
           status: 'active',
           'limits.validFrom': { $lte: now },
           'limits.validUntil': { $gte: now },
-        }).session(session || null as any);
+        }).session(session || null);
 
         if (!schemeDoc) {
           await restoreCoupon();
@@ -248,9 +251,7 @@ export async function POST(req: NextRequest) {
         appliedCoupon = { code: couponDoc.code, schemeId: couponDoc.schemeId, benefitType: schemeDoc.benefitType, discountMinor };
 
         // increment redeemed counter atomically (within same session if available)
-        const capQuery: any = { _id: schemeDoc._id };
         if (schemeDoc.limits?.maxRedemptionsGlobal != null) {
-          capQuery.$expr = { $lt: ['$counters.redeemed', schemeDoc.limits.maxRedemptionsGlobal] };
           // For non-aggregate findOneAndUpdate, we use counters.redeemed check via $where-like but we already checked; we do inc with conditional
           // Use updateOne with $inc and later verify, or use findOneAndUpdate with counters.redeemed filter
           // Simplify: try inc if not exceeded
@@ -268,7 +269,7 @@ export async function POST(req: NextRequest) {
           await PromotionScheme.updateOne(
             { _id: schemeDoc._id, orgId },
             { $inc: { 'counters.redeemed': 1 } },
-            session ? { session } as any : undefined
+            session ? { session } : undefined
           );
         }
       } else {
@@ -294,19 +295,19 @@ export async function POST(req: NextRequest) {
             const signal = await db2.collection('customer_signals').findOne({ orgId, emailNormalized }, { session });
             // If no signal, skip auto
             if (signal) {
-              for (const cand of candidates as any[]) {
+              for (const cand of candidates) {
                 // holdout check: if this customer is holdout for this scheme, skip
-                const holdoutExists = await (Coupon as any).findOne({ orgId, emailNormalized, schemeId: cand._id, status: 'holdout' }).session(session).lean();
+                const holdoutExists = await Coupon.findOne({ orgId, emailNormalized, schemeId: cand._id, status: 'holdout' }).session(session).lean();
                 if (holdoutExists) continue;
                 // per-customer cap check
-                const existingCount = await (Coupon as any).countDocuments({ orgId, emailNormalized, schemeId: cand._id, status: { $in: ['issued', 'redeemed', 'holdout'] } }).session(session);
+                const existingCount = await Coupon.countDocuments({ orgId, emailNormalized, schemeId: cand._id, status: { $in: ['issued', 'redeemed', 'holdout'] } }).session(session);
                 if (existingCount >= (cand.limits?.maxRedemptionsPerCustomer ?? 1)) continue;
                 // cap check
                 if (cand.limits?.maxRedemptionsGlobal != null && (cand.counters?.redeemed ?? 0) >= cand.limits.maxRedemptionsGlobal) continue;
                 if (cand.minimumOrderValueMinor && orderValueMinor < cand.minimumOrderValueMinor) continue;
                 // matchesSignals check
                 const tol = cand.eligibility?.cadence?.toleranceMultiplier;
-                if (!matchesSignals(signal as any, cand.eligibility, { toleranceOverride: tol })) continue;
+                if (!matchesSignals(signal as never, cand.eligibility, { toleranceOverride: tol })) continue;
 
                 const disc = computeDiscount(cand, orderValueMinor);
                 if (disc <= 0) continue;
@@ -324,7 +325,7 @@ export async function POST(req: NextRequest) {
                   await PromotionScheme.updateOne(
                     { _id: cand._id, orgId },
                     { $inc: { 'counters.redeemed': 1 } },
-                    session ? { session } as any : undefined
+                    session ? { session } : undefined
                   );
                 }
                 if (!claimed) continue;
@@ -342,13 +343,13 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      const pricing = {
+      const pricing: NonNullable<IOrder['pricing']> = {
         originalMinor: orderValueMinor,
         discountMinor,
         finalMinor: Math.max(0, orderValueMinor - discountMinor),
         currency: 'INR',
         priceSource,
-      } as any;
+      };
 
       const orderDoc = {
         name: name.trim(),
@@ -374,13 +375,13 @@ export async function POST(req: NextRequest) {
       if (couponDoc) {
         // set redeemedOrderId
         if (session) {
-          await (Coupon as any).updateOne(
+          await Coupon.updateOne(
             { _id: couponDoc._id, orgId },
             { $set: { redeemedOrderId: created._id } },
-            { session } as any
+            { session }
           );
         } else {
-          await (Coupon as any).updateOne(
+          await Coupon.updateOne(
             { _id: couponDoc._id, orgId },
             { $set: { redeemedOrderId: created._id } }
           );
@@ -399,7 +400,7 @@ export async function POST(req: NextRequest) {
           at: new Date(),
           after: { orderId: created._id, discountMinor },
         };
-        if (session) await PromotionAudit.create([audit], { session } as any);
+        if (session) await PromotionAudit.create([audit], { session });
         else await PromotionAudit.create(audit);
       }
 
@@ -410,38 +411,38 @@ export async function POST(req: NextRequest) {
     let session: mongoose.ClientSession | null = null;
     try {
       session = await mongoose.startSession();
-      let result: any;
+      let result: HydratedDocument<IOrder> | undefined;
       await session.withTransaction(async () => {
         result = await doCreate(session!);
       });
-      createdOrder = result;
+      createdOrder = result ?? null;
     } finally {
       if (session) await session.endSession().catch(() => {});
     }
 
     return NextResponse.json({
-      order: { ...(createdOrder as any).toObject(), _id: String((createdOrder as any)._id) },
+      order: { ...(createdOrder!.toObject()), _id: String(createdOrder!._id) },
       trackingToken: tracking.token,
       trackingUrl: `/track-order/${tracking.token}`,
     }, { status: 201 });
-  } catch (error: any) {
+  } catch (error: unknown) {
     // A concurrent request may win the unique-key race.
-    if (error?.code === 11000 && idempotencyKey) {
+    if ((error as { code?: unknown } | null)?.code === 11000 && idempotencyKey) {
       try {
         await dbConnect();
         const existing = await Order.findOne(addWorkspaceScope(authCtx.orgId, { idempotencyKey })).select('+requestHash').lean();
         if (existing) {
-          if ((existing as any).requestHash !== requestHash) {
+          if ((existing as unknown as { requestHash?: string }).requestHash !== requestHash) {
             return NextResponse.json(
               { error: 'Idempotency-Key was already used for a different order' },
               { status: 409 }
             );
           }
-          return NextResponse.json({ order: { ...existing, _id: String((existing as any)._id) }, dedup: true }, { status: 200 });
+          return NextResponse.json({ order: { ...existing, _id: String(existing._id) }, dedup: true }, { status: 200 });
         }
       } catch {}
     }
-    const msg = error?.message || '';
+    const msg = error instanceof Error ? error.message : '';
     if (msg.includes('Transaction numbers') || msg.includes('not a replica set') || msg.includes('Sessions not supported') || msg.includes('code 20')) {
       console.error('MongoDB transactions are required for order creation', msg);
       return NextResponse.json(
@@ -450,9 +451,10 @@ export async function POST(req: NextRequest) {
       );
     }
     console.error('Error creating order:', error);
-    const status = error instanceof SyntaxError ? 400 : error?.status || 500;
+    const errorStatus = (error as { status?: unknown } | null)?.status;
+    const status = error instanceof SyntaxError ? 400 : (typeof errorStatus === 'number' ? errorStatus : 500);
     const publicMessage = status >= 400 && status < 500
-      ? error instanceof SyntaxError ? 'Invalid JSON payload' : error.message
+      ? error instanceof SyntaxError ? 'Invalid JSON payload' : (error instanceof Error ? error.message : 'Failed to create order')
       : 'Failed to create order';
     return NextResponse.json({ error: publicMessage }, { status });
   }

@@ -24,7 +24,7 @@ export interface BookedSummary {
   coverage: MoneyCoverage;
 }
 
-type AnyOrder = Record<string, any>;
+type AnyOrder = Record<string, unknown>;
 
 export function isCanceled(order: AnyOrder): boolean {
   return order?.status === 'canceled';
@@ -32,12 +32,12 @@ export function isCanceled(order: AnyOrder): boolean {
 
 /** Verified booked gross (minor units) for one order, or null when unverified. */
 export function orderBookedMinor(order: AnyOrder): number | null {
-  const pricing = order?.pricing;
+  const pricing = order?.pricing as Record<string, unknown> | undefined;
   if (pricing && typeof pricing === 'object') {
     if (pricing.currency != null && pricing.currency !== 'INR') return null;
     const finalMinor = pricing.finalMinor;
     if (Number.isSafeInteger(finalMinor) && (finalMinor as number) >= 0) {
-      const discount = Number.isSafeInteger(pricing.discountMinor) ? pricing.discountMinor : 0;
+      const discount = Number.isSafeInteger(pricing.discountMinor) ? (pricing.discountMinor as number) : 0;
       return (finalMinor as number) + discount;
     }
     return null;
@@ -87,11 +87,13 @@ export function summarizeProductBooked(
   let unverifiedLines = 0;
   for (const order of orders) {
     if (isCanceled(order)) continue;
-    for (const line of order.products ?? []) {
+    const lines = (Array.isArray(order.products) ? order.products : []) as Array<Record<string, unknown>>;
+    for (const line of lines) {
       const name = String(line?.name ?? '').trim();
       if (!name) continue;
       const entry = byProduct.get(name) ?? { units: 0, bookedMinor: 0 };
-      entry.units += Number.isSafeInteger(line.quantity) ? line.quantity : 0;
+      const quantity = line.quantity;
+      entry.units += Number.isSafeInteger(quantity) ? (quantity as number) : 0;
       const value = lineBookedMinor(line);
       if (value !== null) entry.bookedMinor += value;
       else unverifiedLines += 1;

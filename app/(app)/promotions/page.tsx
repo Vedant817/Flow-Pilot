@@ -1,7 +1,8 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Gift, Ticket, Clock, Award, TrendingUp, RefreshCw, Plus, Search, AlertTriangle } from 'lucide-react';
+import { Gift, Ticket, RefreshCw, Plus, Search } from 'lucide-react';
+import type { BenefitType } from '@/models/PromotionScheme';
 
 interface Scheme {
   _id: string;
@@ -20,6 +21,65 @@ interface Scheme {
   createdAt: string;
 }
 
+interface SchemeAnalyticsRow {
+  schemeId: string;
+  code: string;
+  issued: number;
+  redeemed: number;
+  holdout: number;
+  holdoutN: number;
+  reactivationRateTreated: number;
+  reactivationRateHoldout: number;
+  roi: number;
+  incrementalRevenueMinor: number;
+  powerWarning?: string;
+}
+
+interface SchemeAnalyticsResponse {
+  schemes: SchemeAnalyticsRow[];
+  summary: {
+    totalIssued: number;
+    totalRedeemed: number;
+    redemptionRate: number;
+    totalIncrementalMinor: number;
+    totalIncrementalFormatted: string;
+  };
+}
+
+interface PreviewResult {
+  matched: number;
+  treated: number;
+  holdoutCount: number;
+  byCohort: Record<string, number>;
+  estimatedLiabilityFormatted: string;
+  holdoutPercent: number;
+  powerWarning?: string;
+  liabilityBlocked: boolean;
+}
+
+interface EligibleMatched {
+  code: string;
+  title: string;
+  benefitType: string;
+  benefitValueMinor: number;
+}
+
+interface EligibleResult {
+  signal?: unknown;
+  reason?: string;
+  matched?: EligibleMatched[];
+}
+
+interface IssueJobBody {
+  job?: {
+    status: string;
+    issued?: number;
+    holdout?: number;
+    totalEligible?: number;
+    error?: string;
+  };
+}
+
 export default function PromotionsPage() {
   const [schemes, setSchemes] = useState<Scheme[]>([]);
   const [loading, setLoading] = useState(true);
@@ -27,29 +87,38 @@ export default function PromotionsPage() {
   const [q, setQ] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [showCreate, setShowCreate] = useState(false);
-  const [analytics, setAnalytics] = useState<any>(null);
+  const [analytics, setAnalytics] = useState<SchemeAnalyticsResponse | null>(null);
   const [activeTab, setActiveTab] = useState<'schemes' | 'analytics'>('schemes');
-  const [previewResult, setPreviewResult] = useState<any>(null);
+  const [previewResult, setPreviewResult] = useState<PreviewResult | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [issueJob, setIssueJob] = useState<{ jobId: string; schemeId: string; status: string; issued: number; holdout: number; totalEligible: number } | null>(null);
   const [eligibleEmail, setEligibleEmail] = useState('');
-  const [eligibleResult, setEligibleResult] = useState<any>(null);
+  const [eligibleResult, setEligibleResult] = useState<EligibleResult | null>(null);
 
   // form state
   const [form, setForm] = useState({
     code: '',
     title: '',
     description: '',
-    benefitType: 'percent' as any,
+    benefitType: 'percent' as BenefitType,
     benefitValueMinor: 500,
     maxDiscountMinor: 100000,
     holdoutPercent: 10,
-    validFrom: new Date().toISOString().slice(0, 10),
-    validUntil: new Date(Date.now() + 45 * 86400000).toISOString().slice(0, 10),
+    validFrom: '',
+    validUntil: '',
     cohorts: ['regular'] as string[],
     minOrders: 4,
     minTenureDays: 180,
   });
+
+  useEffect(() => {
+    const now = new Date();
+    setForm((prev) => ({
+      ...prev,
+      validFrom: now.toISOString().slice(0, 10),
+      validUntil: new Date(now.getTime() + 45 * 86400000).toISOString().slice(0, 10),
+    }));
+  }, []);
 
   const fetchSchemes = useCallback(async () => {
     setLoading(true);
@@ -62,8 +131,8 @@ export default function PromotionsPage() {
       if (!res.ok) throw new Error(json.error || 'Failed');
       setSchemes(json.data || []);
       setError(null);
-    } catch (e: any) {
-      setError(e.message);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Failed to load schemes');
     } finally {
       setLoading(false);
     }
@@ -87,7 +156,7 @@ export default function PromotionsPage() {
 
   const handleCreate = async () => {
     try {
-      const payload: any = {
+      const payload = {
         code: form.code,
         title: form.title,
         description: form.description,
@@ -123,8 +192,8 @@ export default function PromotionsPage() {
       setShowCreate(false);
       setForm({ ...form, code: '', title: '' });
       fetchSchemes();
-    } catch (e: any) {
-      alert(e.message);
+    } catch (e: unknown) {
+      alert(e instanceof Error ? e.message : 'Something went wrong');
     }
   };
 
@@ -139,8 +208,8 @@ export default function PromotionsPage() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error);
       setPreviewResult(json);
-    } catch (e: any) {
-      alert(e.message);
+    } catch (e: unknown) {
+      alert(e instanceof Error ? e.message : 'Something went wrong');
     } finally {
       setPreviewLoading(false);
     }
@@ -164,7 +233,7 @@ export default function PromotionsPage() {
     for (let attempt = 0; attempt < 60; attempt++) {
       const res = await fetch(`/api/admin/schemes/issue/${jobId}`);
       const json = await res.json().catch(() => ({}));
-      const job = (json as any)?.job;
+      const job = (json as IssueJobBody)?.job;
       if (!job) return;
       setIssueJob({ jobId, schemeId, status: job.status, issued: job.issued ?? 0, holdout: job.holdout ?? 0, totalEligible: job.totalEligible ?? 0 });
       if (job.status === 'completed') {
@@ -183,7 +252,7 @@ export default function PromotionsPage() {
       });
       if (!resume.ok) {
         const body = await resume.json().catch(() => ({}));
-        alert((body as any).error || 'Resume failed.');
+        alert((body as { error?: string }).error || 'Resume failed.');
         return;
       }
     }
@@ -223,7 +292,7 @@ export default function PromotionsPage() {
       body: JSON.stringify({ action: 'cancel', jobId: issueJob.jobId }),
     });
     const json = await res.json().catch(() => ({}));
-    if (!res.ok) return alert((json as any).error || 'Cancel failed.');
+    if (!res.ok) return alert(json.error || 'Cancel failed.');
     setIssueJob(null);
     alert('Issuance cancelled at the next batch boundary.');
     fetchSchemes();
@@ -233,11 +302,11 @@ export default function PromotionsPage() {
   const handleRebuild = async () => {
     const res = await fetch('/api/admin/signals/rebuild', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
     const json = await res.json();
-    alert((json as any).error ? (json as any).error : `Rebuilt signals: ${json.updated}/${json.total}`);
+    alert(json.error ? json.error : `Rebuilt signals: ${json.updated}/${json.total}`);
   };
 
   const cohortLabel = (c: string) => {
-    const map: any = { regular: 'Regular', active_tenured: 'Active Tenured', slipping: 'Slipping', dormant_tenured: 'Dormant Tenured' };
+    const map: Record<string, string> = { regular: 'Regular', active_tenured: 'Active Tenured', slipping: 'Slipping', dormant_tenured: 'Dormant Tenured' };
     return map[c] || c;
   };
 
@@ -334,9 +403,9 @@ export default function PromotionsPage() {
                 {eligibleResult && (
                   <div className="bg-slate-50 p-3 rounded-lg text-sm">
                     <p className="font-medium">Signal: {eligibleResult.signal ? JSON.stringify(eligibleResult.signal, null, 2) : eligibleResult.reason}</p>
-                    {eligibleResult.matched?.length > 0 ? (
+                    {eligibleResult.matched && eligibleResult.matched.length > 0 ? (
                       <ul className="list-disc pl-5 mt-2">
-                        {eligibleResult.matched.map((m: any) => (
+                        {eligibleResult.matched.map((m) => (
                           <li key={m.code}>
                             {m.code} — {m.title} ({m.benefitType} {m.benefitValueMinor})
                           </li>
@@ -489,7 +558,7 @@ export default function PromotionsPage() {
                   </Card>
                 </div>
                 <div className="grid gap-3">
-                  {analytics.schemes?.map((r: any) => (
+                  {analytics.schemes?.map((r) => (
                     <Card key={r.schemeId}>
                       <CardContent className="p-4">
                         <div className="flex justify-between">
@@ -540,7 +609,7 @@ export default function PromotionsPage() {
                 className="w-full border rounded-lg px-3 py-2 text-sm"
               />
               <div className="grid grid-cols-2 gap-3">
-                <select value={form.benefitType} onChange={(e) => setForm({ ...form, benefitType: e.target.value as any })} className="border rounded-lg px-3 py-2 text-sm">
+                <select value={form.benefitType} onChange={(e) => setForm({ ...form, benefitType: e.target.value as BenefitType })} className="border rounded-lg px-3 py-2 text-sm">
                   <option value="percent">Percent %</option>
                   <option value="fixed">Fixed ₹</option>
                   <option value="free_setup">Free Setup</option>

@@ -3,7 +3,8 @@ import { AuthorizationError, requireCapability } from '@/lib/auth';
 import dbConnect from '@/lib/mongodb';
 import { getOnboardingStatus, type OnboardingDb } from '@/lib/onboarding/status';
 
-export async function GET(_request: NextRequest) {
+export async function GET(_req: NextRequest) {
+  void _req;
   try {
     const auth = await requireCapability('tenant.onboarding.read');
     const conn = await dbConnect();

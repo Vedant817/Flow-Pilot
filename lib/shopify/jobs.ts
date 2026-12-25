@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import type { ShopifyHttp } from '@/lib/shopify/oauth';
+import type { Document } from 'mongodb';
 import { handleShopifyJob, type SyncDb } from '@/lib/shopify/sync';
 import { recomputeScoreboard } from '@/lib/scoreboard/recompute';
 
@@ -11,7 +12,7 @@ interface JobCollection {
     filter: Record<string, unknown>,
     update: Record<string, unknown>,
     options?: Record<string, unknown>,
-  ): Promise<Record<string, any> | null>;
+  ): Promise<Document | null>;
   updateOne(
     filter: Record<string, unknown>,
     update: Record<string, unknown>,
