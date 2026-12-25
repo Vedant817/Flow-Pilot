@@ -85,9 +85,9 @@ test('palette exposes selected commands, contains focus and restores focus', () 
   expect(screen.getByRole('dialog', { name: 'Command palette' })).toHaveAttribute('aria-modal', 'true');
   const input = screen.getByRole('combobox', { name: 'Search commands' });
   expect(input).toHaveFocus();
-  expect(screen.getByRole('option', { name: 'Orders' })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByRole('option', { name: "Today's board" })).toHaveAttribute('aria-selected', 'true');
   fireEvent.keyDown(input, { key: 'ArrowDown' });
-  expect(screen.getByRole('option', { name: 'Inventory' })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByRole('option', { name: 'Connect' })).toHaveAttribute('aria-selected', 'true');
   expect(input).toHaveAttribute('aria-activedescendant', 'command-1');
   fireEvent.keyDown(input, { key: 'Tab' });
   expect(input).toHaveFocus();
