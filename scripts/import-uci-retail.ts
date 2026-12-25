@@ -10,6 +10,25 @@ import ExcelJS from 'exceljs';
 import unzipper from 'unzipper';
 import { calculateDealerEnrichment, demoOrderStatus, roundMoney } from '@/lib/demo/network-metrics';
 
+// ExcelJS 1.7 ships the streaming reader at runtime without matching types.
+interface ExcelRowLike {
+  number: number;
+  getCell(column: number): { value: ExcelJS.CellValue };
+}
+
+interface ExcelWorksheetLike {
+  [Symbol.asyncIterator](): AsyncIterator<ExcelRowLike>;
+}
+
+type WorkbookReaderCtor = new (
+  path: string,
+  options: Record<string, unknown>,
+) => AsyncIterable<ExcelWorksheetLike>;
+
+const WorkbookReader = (
+  ExcelJS as unknown as { stream: { xlsx: { WorkbookReader: WorkbookReaderCtor } } }
+).stream.xlsx.WorkbookReader;
+
 interface StringIdDocument {
   _id: string;
   [key: string]: unknown;
@@ -234,7 +253,7 @@ async function main(): Promise<void> {
   };
 
   try {
-    const reader = new ExcelJS.stream.xlsx.WorkbookReader(XLSX_PATH, {
+    const reader = new WorkbookReader(XLSX_PATH, {
       entries: 'emit',
       sharedStrings: 'cache',
       hyperlinks: 'ignore',
