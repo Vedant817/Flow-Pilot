@@ -344,6 +344,18 @@ Code passing unit tests/build/CI is not live-service or production certification
   - Add drift alerts, model/version history and operator feedback.
   - **Acceptance:** reproducible held-out fixtures, no future information leakage,
     honest sparse-history outputs and documented interval limitations.
+  - **Slice landed:** demand cohorts (new/intermittent/seasonal/declining/stable)
+    classified from the series itself with pooled per-cohort held-out backtests
+    (MAE/WAPE/coverage weighted by observed volume); drift detection comparing
+    recent actuals to forecast expectation with a >50% alert threshold;
+    explicit history quality (insufficient <14d, sparse <28d) with unavailable
+    intervals and UNKNOWN urgency instead of invented confidence; forecasts now
+    expose the calibration boundary proving selection/calibration/validation
+    disjointness; per-SKU canonical demand coverage and org-level
+    unmapped-order exclusion counts in the forecast report. Verified by
+    `__tests__/forecast-certification.test.ts`. Remaining: real supplier
+    lead-time/cost evidence before any EOQ claim (still explicitly null),
+    model/version history and operator feedback.
 
 ### 12. AI privacy, provenance and erasure completion
 
