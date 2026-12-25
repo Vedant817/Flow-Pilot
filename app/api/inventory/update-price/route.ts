@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import dbConnect from "@/lib/mongodb";
 import { Inventory } from "@/models/Inventory";
-import { AuthorizationError, requirePermission } from "@/lib/auth";
+import { AuthorizationError, requireCapability } from "@/lib/auth";
 
 export async function PUT(request: NextRequest) {
     try {
-        const authCtx = await requirePermission('pricing:write');
+        const authCtx = await requireCapability('tenant.pricing.write');
         const { productId, newPrice } = await request.json();
         
         if (!productId || newPrice === undefined || newPrice === null) {

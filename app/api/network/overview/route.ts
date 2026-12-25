@@ -1,10 +1,12 @@
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
+import { AuthorizationError, requireCapability } from '@/lib/auth';
 
 const SOURCE_ID = 'uci-online-retail-352';
 
 export async function GET() {
   try {
+    await requireCapability('tenant.network.read');
     const conn = await dbConnect();
     const db = conn.connection.db!;
 
@@ -107,7 +109,10 @@ export async function GET() {
       topProducts: products,
     });
   } catch (error) {
-    console.error('Dealer network overview failed:', error);
+    if (error instanceof AuthorizationError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    console.error('Dealer network overview failed:', error instanceof Error ? error.name : 'UnknownError');
     return NextResponse.json({ error: 'Failed to load dealer network' }, { status: 500 });
   }
 }

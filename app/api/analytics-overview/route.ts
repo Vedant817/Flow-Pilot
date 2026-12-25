@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
-import { AuthorizationError, requireWorkspace } from '@/lib/auth';
+import { AuthorizationError, requireCapability } from '@/lib/auth';
 import { buildOverview } from '@/lib/analytics/overview';
 
 export async function GET(request: NextRequest) {
   try {
-    const auth = await requireWorkspace();
+    const auth = await requireCapability('tenant.analytics.read');
     const days = Math.min(365, Math.max(7, Math.floor(Number(request.nextUrl.searchParams.get('days')) || 30)));
     const conn = await dbConnect();
     const customerDetails = ['admin', 'finance', 'commercial', 'warehouse', 'operator'].includes(auth.role);

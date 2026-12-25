@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
+import { AuthorizationError, requireCapability } from '@/lib/auth';
 
 const SOURCE_ID = 'uci-online-retail-352';
 const MAX_PAGE_SIZE = 100;
 
 export async function GET(request: NextRequest) {
   try {
+    await requireCapability('tenant.network.read');
     const params = request.nextUrl.searchParams;
     const page = Math.max(1, Number(params.get('page')) || 1);
     const limit = Math.min(MAX_PAGE_SIZE, Math.max(10, Number(params.get('limit')) || 25));
@@ -65,7 +67,10 @@ export async function GET(request: NextRequest) {
       pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
     });
   } catch (error) {
-    console.error('Dealer search failed:', error);
+    if (error instanceof AuthorizationError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    console.error('Dealer search failed:', error instanceof Error ? error.name : 'UnknownError');
     return NextResponse.json({ error: 'Failed to load dealers' }, { status: 500 });
   }
 }

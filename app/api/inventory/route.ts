@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Inventory } from "@/models/Inventory";
 import dbConnect from "@/lib/mongodb";
-import { AuthorizationError, requirePermission, requireWorkspace } from "@/lib/auth";
+import { AuthorizationError, requireCapability } from "@/lib/auth";
+import { readJsonObject, RequestValidationError } from "@/lib/validation/request";
 import mongoose from 'mongoose';
 import { InventoryMovement } from '@/models/InventoryMovement';
 
@@ -10,7 +11,7 @@ const ESCAPE_RX = /[.*+?^${}()|[\]\\]/g;
 
 export async function GET(request: NextRequest) {
     try {
-        const authCtx = await requireWorkspace();
+        const authCtx = await requireCapability('tenant.inventory.read');
         await dbConnect();
         const page = Math.max(1, Number(request.nextUrl.searchParams.get('page')) || 1);
         const limit = Math.min(MAX_PAGE_SIZE, Math.max(1, Number(request.nextUrl.searchParams.get('limit')) || 25));
@@ -69,8 +70,8 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
     try {
-        const authCtx = await requirePermission('inventory:write');
-        const data = await request.json();
+        const authCtx = await requireCapability('tenant.inventory.write');
+        const data = await readJsonObject(request, { maxBytes: 65_536 });
         const requiredFields = ['name', 'category', 'price', 'quantity', 'warehouse_location', 'stock_alert_level'];
         for (const field of requiredFields) {
             if (data[field] === undefined || data[field] === null || String(data[field]).trim() === '') {
@@ -120,6 +121,9 @@ export async function POST(request: NextRequest) {
         return NextResponse.json(created, { status: 201 });
     } catch (error) {
         if (error instanceof AuthorizationError) {
+            return NextResponse.json({ error: error.message }, { status: error.status });
+        }
+        if (error instanceof RequestValidationError) {
             return NextResponse.json({ error: error.message }, { status: error.status });
         }
         console.error(error);

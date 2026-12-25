@@ -5,7 +5,7 @@ import { Conversation } from '@/models/Conversation';
 import type { IMessage } from '@/models/Conversation';
 import { streamCopilotResponse, type CopilotContext } from '@/lib/ai/copilot';
 import { rateLimitAsync } from '@/lib/rate-limit';
-import { AuthorizationError, requireWorkspace } from '@/lib/auth';
+import { AuthorizationError, requireCapability } from '@/lib/auth';
 import { redactSensitiveText } from '@/lib/ai/governance';
 import { getModelInfo } from '@/lib/ai/generator';
 import { deadlineSignal } from '@/lib/ai/runtime';
@@ -13,9 +13,9 @@ import { deadlineSignal } from '@/lib/ai/runtime';
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
-  let authCtx: Awaited<ReturnType<typeof requireWorkspace>>;
+  let authCtx: Awaited<ReturnType<typeof requireCapability>>;
   try {
-    authCtx = await requireWorkspace();
+    authCtx = await requireCapability('tenant.copilot.use');
   } catch (error) {
     const status = error instanceof AuthorizationError ? error.status : 401;
     return Response.json({ error: error instanceof Error ? error.message : 'Unauthorized' }, { status });

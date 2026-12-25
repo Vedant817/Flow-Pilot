@@ -101,7 +101,12 @@ export type CapabilityId =
   | 'tenant.email.read'
   | 'tenant.email.write'
   | 'tenant.feedback.write'
+  | 'tenant.feedback.read'
   | 'tenant.errors.read'
+  | 'tenant.errors.write'
+  | 'tenant.intelligence.read'
+  | 'tenant.network.read'
+  | 'tenant.reference.read'
   | 'admin.operate'
   | 'admin.shopify.connect'
   | 'admin.gmail.connect';
@@ -252,9 +257,30 @@ export const CAPABILITIES: Readonly<Record<CapabilityId, CapabilityDefinition>> 
     access: 'tenant',
     description: 'Submit customer feedback in the active workspace.',
   },
+  'tenant.feedback.read': {
+    access: 'tenant',
+    description: 'Read customer feedback in the active workspace.',
+  },
   'tenant.errors.read': {
     access: 'tenant',
     description: 'Read operational exceptions in the active workspace.',
+  },
+  'tenant.errors.write': {
+    access: 'tenant',
+    permission: 'admin:operate',
+    description: 'Bulk-clear operational exceptions in the active workspace.',
+  },
+  'tenant.intelligence.read': {
+    access: 'tenant',
+    description: 'Read derived intelligence (segments, anomalies) in the active workspace.',
+  },
+  'tenant.network.read': {
+    access: 'tenant',
+    description: 'Read the labeled public-demo dealer network catalog (not tenant data).',
+  },
+  'tenant.reference.read': {
+    access: 'tenant',
+    description: 'Read the attributed public reference catalog (not tenant stock).',
   },
   'admin.operate': {
     access: 'admin',

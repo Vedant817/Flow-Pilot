@@ -4,7 +4,8 @@ import { Coupon } from '@/models/Coupon';
 import { PromotionScheme } from '@/models/PromotionScheme';
 import { computeDiscount } from '@/lib/promotions/pricing';
 import { rateLimitAsync } from '@/lib/rate-limit';
-import { AuthorizationError, requireWorkspace } from '@/lib/auth';
+import { AuthorizationError, requireCapability } from '@/lib/auth';
+import { boundedString, readJsonObject, RequestValidationError } from '@/lib/validation/request';
 
 const GENERIC_REASON = 'Invalid or ineligible code';
 
@@ -41,16 +42,18 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const authCtx = await requireWorkspace();
-    const body = await req.json();
-    const { code, email, orderValueMinor } = body ?? {};
+    const authCtx = await requireCapability('tenant.coupons.read');
+    const body = await readJsonObject(req, { maxBytes: 16_384 });
+    const { code, email, orderValueMinor } = body;
     if (!code) return NextResponse.json({ error: 'code required' }, { status: 400 });
+    const boundedCode = boundedString(code, 'code', { required: true, max: 64 });
+    const boundedEmail = email == null ? undefined : boundedString(email, 'email', { max: 254 });
     const orderVal = Number(orderValueMinor);
     if (orderValueMinor == null || !Number.isFinite(orderVal) || orderVal <= 0) {
       return NextResponse.json({ error: 'orderValueMinor required' }, { status: 400 });
     }
-    const normalizedCode = String(code).toUpperCase().trim();
-    const normalizedEmail = email ? String(email).toLowerCase().trim() : undefined;
+    const normalizedCode = boundedCode.toUpperCase();
+    const normalizedEmail = boundedEmail ? boundedEmail.toLowerCase() : undefined;
     const now = new Date();
 
     await dbConnect();
@@ -113,6 +116,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ valid: true, discountMinor, coupon: { code: coupon.code, schemeCode: coupon.schemeCodeDenorm, expiresAt: coupon.expiresAt }, scheme: { code: effectiveScheme.code, title: effectiveScheme.title } });
   } catch (e) {
     if (e instanceof AuthorizationError) {
+      return NextResponse.json({ error: e.message }, { status: e.status });
+    }
+    if (e instanceof RequestValidationError) {
       return NextResponse.json({ error: e.message }, { status: e.status });
     }
     console.error('validate failed', e);

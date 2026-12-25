@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Feedback } from "@/models/Feedback";
 import dbConnect from "@/lib/mongodb";
-import { AuthorizationError, requireWorkspace } from "@/lib/auth";
+import { AuthorizationError, requireCapability } from "@/lib/auth";
+import { readJsonObject, RequestValidationError } from "@/lib/validation/request";
 
 export async function GET() {
     try {
-        const authCtx = await requireWorkspace();
+        const authCtx = await requireCapability('tenant.feedback.read');
         await dbConnect();
         const feedback = await Feedback.find({ orgId: authCtx.orgId }).sort({ createdAt: -1 }).limit(500);
         return NextResponse.json({
@@ -31,10 +32,10 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
     try {
-        const authCtx = await requireWorkspace();
+        const authCtx = await requireCapability('tenant.feedback.write');
         await dbConnect();
-        
-        const body = await request.json();
+
+        const body = await readJsonObject(request, { maxBytes: 32_768 });
         const { email, review, type } = body;
 
         if (!email || !review || !type) {
@@ -115,6 +116,9 @@ export async function POST(request: NextRequest) {
 
     } catch (error) {
         if (error instanceof AuthorizationError) {
+            return NextResponse.json({ success: false, error: error.message }, { status: error.status });
+        }
+        if (error instanceof RequestValidationError) {
             return NextResponse.json({ success: false, error: error.message }, { status: error.status });
         }
         console.error("Error adding feedback:", error);

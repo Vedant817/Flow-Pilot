@@ -6,6 +6,8 @@ jest.mock('mongoose', () => ({
 }));
 jest.mock('../lib/auth', () => ({
   requirePermission: jest.fn(async () => ({ orgId: 'org_a', userId: 'operator' })),
+  requireWorkspace: jest.fn(async () => ({ orgId: 'org_a', userId: 'operator', role: 'operator' })),
+  requireCapability: jest.fn(async () => ({ orgId: 'org_a', userId: 'operator', role: 'operator' })),
   AuthorizationError: class extends Error {},
 }));
 jest.mock('../lib/mongodb', () => ({
@@ -116,7 +118,7 @@ describe('transactional order command', () => {
     malformed.json = async () => { throw new SyntaxError('private payload fragment'); };
     const response = await POST(malformed);
     expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({ error: 'Invalid JSON payload' });
+    expect(await response.json()).toEqual({ error: 'Request body must be valid JSON' });
     expect(create).not.toHaveBeenCalled();
   });
 

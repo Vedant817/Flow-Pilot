@@ -4,6 +4,7 @@ jest.mock('mongoose', () => ({
 }));
 jest.mock('../lib/auth', () => ({
   requirePermission: jest.fn(async () => ({ orgId: 'org_a', userId: 'operator' })),
+  requireCapability: jest.fn(async () => ({ orgId: 'org_a', userId: 'operator' })),
   requireWorkspace: jest.fn(),
   AuthorizationError: class extends Error { constructor(message: string, public status: number) { super(message); } },
 }));
@@ -17,7 +18,7 @@ import { NextRequest } from 'next/server';
 import { PUT, DELETE } from '../app/api/inventory/[id]/route';
 import { Inventory } from '../models/Inventory';
 import { InventoryMovement } from '../models/InventoryMovement';
-import { requirePermission, AuthorizationError } from '../lib/auth';
+import { requireCapability, AuthorizationError } from '../lib/auth';
 
 const context = { params: Promise.resolve({ id: 'sku-a' }) };
 const request = (body: unknown) => new NextRequest('https://app.example/api/inventory/sku-a', {
@@ -25,7 +26,7 @@ const request = (body: unknown) => new NextRequest('https://app.example/api/inve
 });
 beforeEach(() => {
   jest.clearAllMocks();
-  (requirePermission as jest.Mock).mockResolvedValue({ orgId: 'org_a', userId: 'operator' });
+  (requireCapability as jest.Mock).mockResolvedValue({ orgId: 'org_a', userId: 'operator' });
   (Inventory.findOne as jest.Mock).mockReturnValue({ lean: async () => ({
     _id: 'sku-a', price: 10, quantity: 0, reservedQuantity: 0, __v: 2,
   }) });
@@ -48,11 +49,11 @@ test('metadata changes enforce version fencing and do not rewrite unchanged pric
 });
 
 test('price changes require pricing permission in addition to inventory permission', async () => {
-  (requirePermission as jest.Mock)
+  (requireCapability as jest.Mock)
     .mockResolvedValueOnce({ orgId: 'org_a', userId: 'operator' })
     .mockRejectedValueOnce(new AuthorizationError('Missing pricing permission', 403));
   expect((await PUT(request({ price: 20, expectedVersion: 2 }), context)).status).toBe(403);
-  expect(requirePermission).toHaveBeenLastCalledWith('pricing:write');
+  expect(requireCapability).toHaveBeenLastCalledWith('tenant.pricing.write');
   expect(Inventory.findOneAndUpdate).not.toHaveBeenCalled();
 });
 

@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
 import { PromotionScheme } from '@/models/PromotionScheme';
 import { PromotionAudit } from '@/models/PromotionAudit';
-import { AuthorizationError, requirePermission, requireWorkspace } from '@/lib/auth';
+import { AuthorizationError, requireCapability } from '@/lib/auth';
+import { readJsonObject, RequestValidationError } from '@/lib/validation/request';
 import { rateLimitAsync } from '@/lib/rate-limit';
 
 const MAX_PAGE_SIZE = 100;
@@ -15,7 +16,7 @@ function maskEmail(email: string): string {
 
 export async function GET(request: NextRequest) {
   try {
-    const authCtx = await requireWorkspace();
+    const authCtx = await requireCapability('tenant.promotions.read');
     await dbConnect();
     const sp = request.nextUrl.searchParams;
     const page = Math.max(1, parseInt(sp.get('page') ?? '1', 10) || 1);
@@ -61,20 +62,20 @@ export async function POST(req: NextRequest) {
   }
   let authCtx: any;
   try {
-    authCtx = await requirePermission('promotions:write');
+    authCtx = await requireCapability('tenant.promotions.write');
   } catch (e: any) {
     return NextResponse.json({ error: e.message || 'Unauthorized' }, { status: e.status || 401 });
   }
 
   try {
-    const body = await req.json();
+    const body = await readJsonObject(req, { maxBytes: 65_536 });
     const {
       code, title, description,
       benefitType, benefitValueMinor, maxDiscountMinor, currency,
       applicableProducts, applicableCategories, minimumOrderValueMinor, setupFeeMinor,
       mode, priority, stackable, maxSchemesPerCustomer, exclusiveGroup, holdoutPercent,
       eligibility, limits,
-    } = body ?? {};
+    } = body;
 
     if (!code || !title || !benefitType || benefitValueMinor == null || !eligibility || !limits) {
       return NextResponse.json({ error: 'code, title, benefitType, benefitValueMinor, eligibility, limits are required' }, { status: 400 });
@@ -178,6 +179,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ scheme: { ...scheme.toObject(), _id: String(scheme._id) } }, { status: 201 });
   } catch (e: any) {
+    if (e instanceof RequestValidationError) return NextResponse.json({ error: e.message }, { status: e.status });
     console.error('POST /api/schemes failed', e);
     if (e?.code === 11000) return NextResponse.json({ error: 'code already exists' }, { status: 409 });
     return NextResponse.json({ error: e?.message || 'Failed to create scheme' }, { status: 500 });

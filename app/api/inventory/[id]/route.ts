@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { Inventory } from "@/models/Inventory";
 import dbConnect from "@/lib/mongodb";
 import mongoose from "mongoose";
-import { AuthorizationError, requirePermission, requireWorkspace } from "@/lib/auth";
+import { AuthorizationError, requireCapability } from "@/lib/auth";
 import { InventoryMovement } from '@/models/InventoryMovement';
 
 function isValidObjectId(id: string) {
@@ -11,7 +11,7 @@ function isValidObjectId(id: string) {
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
-        const authCtx = await requireWorkspace();
+        const authCtx = await requireCapability('tenant.inventory.read');
         const { id } = await params;
         if (!isValidObjectId(id)) {
             return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
@@ -33,7 +33,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
     try {
-        const authCtx = await requirePermission('inventory:write');
+        const authCtx = await requireCapability('tenant.inventory.write');
         const { id } = await params;
         if (!id || !isValidObjectId(id)) {
             return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
@@ -79,7 +79,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
             return NextResponse.json({ error: 'Inventory changed; reload before editing' }, { status: 409 });
         }
         if (allowed.price !== undefined) {
-            if (allowed.price !== current.price) await requirePermission('pricing:write');
+            if (allowed.price !== current.price) await requireCapability('tenant.pricing.write');
             else delete allowed.price;
         }
         const inventory = await Inventory.findOneAndUpdate(
@@ -103,7 +103,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
 
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
     try {
-        const authCtx = await requirePermission('inventory:write');
+        const authCtx = await requireCapability('tenant.inventory.write');
         const { id } = await params;
         if (!id || !isValidObjectId(id)) {
             return NextResponse.json({ error: "Invalid ID" }, { status: 400 });

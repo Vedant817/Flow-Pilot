@@ -175,6 +175,18 @@ Code passing unit tests/build/CI is not live-service or production certification
   - Add role-aware controls backed by server capabilities, not merely hidden UI.
   - **Acceptance:** multi-tenant/wrong-role matrix includes every route/tool and
     denial happens before reads/writes; malformed inputs never become writes.
+  - **Slice landed:** every `app/api/**/route.ts` now carries an in-handler guard
+    (capability/workspace/permission/maintenance or signature verification),
+    enforced by `__tests__/route-authorization-audit.test.ts` with the sole
+    public allowlist being hashed-token tracking. The two previously open demo
+    network routes now require `tenant.network.read`; orders, inventory,
+    pricing, analytics, copilot, schemes and coupon validation migrated to
+    `requireCapability`. New `lib/validation/request.ts` bounds JSON bodies
+    (413 oversized, 400 non-object/malformed) and string/number fields, applied
+    to orders, inventory, schemes, coupon validation and feedback. Verified by
+    the audit + validation + capabilities suites. Remaining: exhaustive
+    per-route wrong-role matrix execution, CSRF/origin policy for non-Clerk
+    mutations, and remaining routes' body bounds.
   - **Slice landed 2026-11-16:** `lib/authorization.ts` now holds a declarative
     capability matrix and `assertCapabilityForRole`; `lib/auth.ts` exposes the
     single enforcement point `requireCapability`. All six admin/scheduled-job

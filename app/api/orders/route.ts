@@ -12,7 +12,8 @@ import { releaseOrderReservations } from '@/lib/inventory/commands';
 import { StockConflict } from '@/lib/inventory/ledger';
 import { persistCanonicalOrder } from '@/lib/orders/create';
 import { rateLimitAsync } from '@/lib/rate-limit';
-import { AuthorizationError, requirePermission, requireWorkspace } from '@/lib/auth';
+import { AuthorizationError, requireCapability } from '@/lib/auth';
+import { readJsonObject, RequestValidationError } from '@/lib/validation/request';
 import { addWorkspaceScope } from '@/lib/authorization';
 import { createTrackingCredential } from '@/lib/order-tracking';
 import {
@@ -32,7 +33,7 @@ const ESCAPE_RX = /[.*+?^${}()|[\]\\]/g;
  */
 export async function GET(request: NextRequest) {
   try {
-    const authCtx = await requireWorkspace();
+    const authCtx = await requireCapability('tenant.orders.read');
     await dbConnect();
 
     const sp = request.nextUrl.searchParams;
@@ -77,9 +78,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  let authCtx: Awaited<ReturnType<typeof requirePermission>>;
+  let authCtx: Awaited<ReturnType<typeof requireCapability>>;
   try {
-    authCtx = await requirePermission('orders:write');
+    authCtx = await requireCapability('tenant.orders.write');
   } catch (error) {
     const status = error instanceof AuthorizationError ? error.status : 401;
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Unauthorized' }, { status });
@@ -92,8 +93,8 @@ export async function POST(req: NextRequest) {
   let idempotencyKey: string | undefined;
   let requestHash: string | undefined;
   try {
-    const body = await req.json();
-    const { name, phone, email, products, date, time, couponCode, idempotencyKey: bodyKey } = body ?? {};
+    const body = await readJsonObject(req, { maxBytes: 131_072 });
+    const { name, phone, email, products, date, time, couponCode, idempotencyKey: bodyKey } = body;
 
     if (
       typeof name !== 'string' || !name.trim() || name.length > 120 ||
@@ -445,8 +446,8 @@ export async function POST(req: NextRequest) {
 
 export async function PUT(req: NextRequest) {
   try {
-    const authCtx = await requirePermission('orders:write');
-    const { orderId, status, expectedStatus, reason } = await req.json();
+    const authCtx = await requireCapability('tenant.orders.write');
+    const { orderId, status, expectedStatus, reason } = await readJsonObject(req, { maxBytes: 16_384 });
     if (
       typeof orderId !== 'string' || !mongoose.isValidObjectId(orderId) ||
       typeof status !== 'string' || typeof expectedStatus !== 'string' ||
@@ -509,6 +510,9 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
     if (error instanceof StockConflict) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    if (error instanceof RequestValidationError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
     console.error('Error updating order status:', error);
