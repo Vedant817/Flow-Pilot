@@ -34,7 +34,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ code
     if (error instanceof AuthorizationError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('GET /api/coupons/[code] failed', error);
+    console.error('GET /api/coupons/[code] failed', error instanceof Error ? error.name : 'UnknownError');
     return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }
 }

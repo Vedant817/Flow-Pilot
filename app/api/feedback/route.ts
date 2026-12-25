@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
         if (error instanceof CursorError) {
             return NextResponse.json({ success: false, error: error.message }, { status: error.status });
         }
-        console.error("Error fetching feedback:", error);
+        console.error("Error fetching feedback:", error instanceof Error ? error.name : 'UnknownError');
         return NextResponse.json(
             { 
                 success: false, 
@@ -136,7 +136,7 @@ export async function POST(request: NextRequest) {
         if (error instanceof RequestValidationError) {
             return NextResponse.json({ success: false, error: error.message }, { status: error.status });
         }
-        console.error("Error adding feedback:", error);
+        console.error("Error adding feedback:", error instanceof Error ? error.name : 'UnknownError');
         
         if (error instanceof Error && error.name === 'ValidationError') {
             return NextResponse.json(

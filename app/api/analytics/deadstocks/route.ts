@@ -205,7 +205,7 @@ export async function GET(request: NextRequest) {
         if (error instanceof AuthorizationError) {
             return NextResponse.json({ error: error.message }, { status: error.status });
         }
-        console.error("Error in deadstock analysis:", error);
+        console.error("Error in deadstock analysis:", error instanceof Error ? error.name : 'UnknownError');
         return NextResponse.json({
             error: "Failed to generate deadstock analysis",
             details: error instanceof Error ? error.message : "Unknown error"
@@ -404,7 +404,7 @@ export async function POST(request: NextRequest) {
         if (error instanceof AuthorizationError) {
             return NextResponse.json({ error: error.message }, { status: error.status });
         }
-        console.error("Error processing deadstock actions:", error);
+        console.error("Error processing deadstock actions:", error instanceof Error ? error.name : 'UnknownError');
         return NextResponse.json({
             error: "Failed to process deadstock actions",
             details: error instanceof Error ? error.message : "Unknown error"

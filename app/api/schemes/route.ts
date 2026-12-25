@@ -58,7 +58,7 @@ export async function GET(request: NextRequest) {
     if (e instanceof CursorError) {
       return NextResponse.json({ error: e.message }, { status: e.status });
     }
-    console.error('GET /api/schemes failed', e);
+    console.error('GET /api/schemes failed', e instanceof Error ? e.name : 'UnknownError');
     return NextResponse.json({ error: 'Failed to fetch schemes' }, { status: 500 });
   }
 }
@@ -190,7 +190,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ scheme: { ...scheme.toObject(), _id: String(scheme._id) } }, { status: 201 });
   } catch (e: unknown) {
     if (e instanceof RequestValidationError) return NextResponse.json({ error: e.message }, { status: e.status });
-    console.error('POST /api/schemes failed', e);
+    console.error('POST /api/schemes failed', e instanceof Error ? e.name : 'UnknownError');
     if ((e as { code?: unknown } | null)?.code === 11000) return NextResponse.json({ error: 'code already exists' }, { status: 409 });
     return NextResponse.json({ error: e instanceof Error ? e.message : 'Failed to create scheme' }, { status: 500 });
   }

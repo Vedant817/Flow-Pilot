@@ -174,7 +174,7 @@ export async function GET() {
         if (error instanceof AuthorizationError) {
             return NextResponse.json({ error: error.message }, { status: error.status });
         }
-        console.error("Error in price adjustment analysis:", error);
+        console.error("Error in price adjustment analysis:", error instanceof Error ? error.name : 'UnknownError');
         return NextResponse.json({
             error: "Failed to generate pricing recommendations",
             details: error instanceof Error ? error.message : "Unknown error"
@@ -220,7 +220,7 @@ export async function POST(request: NextRequest) {
         if (error instanceof AuthorizationError) {
             return NextResponse.json({ error: error.message }, { status: error.status });
         }
-        console.error("Error updating price:", error);
+        console.error("Error updating price:", error instanceof Error ? error.name : 'UnknownError');
         return NextResponse.json({
             error: "Failed to update price",
             details: error instanceof Error ? error.message : "Unknown error"

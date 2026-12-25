@@ -26,7 +26,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         if (error instanceof AuthorizationError) {
             return NextResponse.json({ error: error.message }, { status: error.status });
         }
-        console.error(error);
+        console.error(error instanceof Error ? error.name : 'UnknownError');
         return NextResponse.json({ error: "Failed to fetch inventory item" }, { status: 500 });
     }
 }
@@ -96,7 +96,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         if (error instanceof AuthorizationError) {
             return NextResponse.json({ error: error.message }, { status: error.status });
         }
-        console.error(error);
+        console.error(error instanceof Error ? error.name : 'UnknownError');
         return NextResponse.json({ error: "Failed to update inventory item" }, { status: 500 });
     }
 }
@@ -130,7 +130,7 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
         if (error instanceof AuthorizationError) {
             return NextResponse.json({ error: error.message }, { status: error.status });
         }
-        console.error(error);
+        console.error(error instanceof Error ? error.name : 'UnknownError');
         return NextResponse.json({ error: "Failed to delete inventory item" }, { status: 500 });
     }
 }

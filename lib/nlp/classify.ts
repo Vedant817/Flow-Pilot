@@ -211,7 +211,7 @@ export async function classifyEmailWithScores(body: string, subject?: string | n
   try {
     return await predictWithHead(input);
   } catch (err) {
-    console.warn('Trained classifier unavailable, using heuristic fallback:', (err as Error)?.message ?? err);
+    console.warn('Trained classifier unavailable, using heuristic fallback:', err instanceof Error ? err.name : 'UnknownError');
     return heuristicClassify(input);
   }
 }

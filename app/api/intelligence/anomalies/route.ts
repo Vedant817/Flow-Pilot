@@ -20,7 +20,7 @@ export async function GET() {
     if (error instanceof AuthorizationError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('Anomaly detection failed:', error);
+    console.error('Anomaly detection failed:', error instanceof Error ? error.name : 'UnknownError');
     return NextResponse.json({ error: 'Anomaly detection failed' }, { status: 500 });
   }
 }

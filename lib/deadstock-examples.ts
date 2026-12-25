@@ -128,7 +128,7 @@ export const deadstockAnalysisExamples = {
             const data: DeadstockAnalysisResponse = await response.json();
             return data;
         } catch (error) {
-            console.error('Error fetching deadstock analysis:', error);
+            console.error('Error fetching deadstock analysis:', error instanceof Error ? error.name : 'UnknownError');
             throw error;
         }
     },
@@ -144,7 +144,7 @@ export const deadstockAnalysisExamples = {
             const data: DeadstockAnalysisResponse = await response.json();
             return data;
         } catch (error) {
-            console.error('Error fetching filtered deadstock analysis:', error);
+            console.error('Error fetching filtered deadstock analysis:', error instanceof Error ? error.name : 'UnknownError');
             throw error;
         }
     },
@@ -159,7 +159,7 @@ export const deadstockAnalysisExamples = {
             const data: DeadstockReportResponse = await response.json();
             return data;
         } catch (error) {
-            console.error('Error fetching deadstock report:', error);
+            console.error('Error fetching deadstock report:', error instanceof Error ? error.name : 'UnknownError');
             throw error;
         }
     },
@@ -181,7 +181,7 @@ export const deadstockAnalysisExamples = {
             const data = await response.json();
             return data;
         } catch (error) {
-            console.error('Error applying deadstock actions:', error);
+            console.error('Error applying deadstock actions:', error instanceof Error ? error.name : 'UnknownError');
             throw error;
         }
     }
@@ -264,8 +264,4 @@ export const integrationPatterns = {
     `
 };
 
-console.log('Deadstock Analysis API documentation and examples loaded successfully!');
-console.log('Available endpoints:');
-console.log('1. GET /api/analytics/deadstocks - Basic deadstock analysis');
-console.log('2. GET /api/analytics/deadstock-report - Comprehensive deadstock report');
 console.log('3. POST /api/analytics/deadstocks - Apply deadstock actions');

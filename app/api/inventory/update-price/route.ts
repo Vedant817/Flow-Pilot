@@ -48,7 +48,7 @@ export async function PUT(request: NextRequest) {
         if (error instanceof AuthorizationError) {
             return NextResponse.json({ error: error.message }, { status: error.status });
         }
-        console.error("Error updating price:", error);
+        console.error("Error updating price:", error instanceof Error ? error.name : 'UnknownError');
         return NextResponse.json({ 
             error: "Failed to update price",
             details: error instanceof Error ? error.message : "Unknown error"

@@ -96,7 +96,7 @@ export async function GET(request: NextRequest) {
     if (error instanceof CursorError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('Error retrieving orders:', error);
+    console.error('Error retrieving orders:', error instanceof Error ? error.name : 'UnknownError');
     return NextResponse.json({ error: 'Failed to retrieve orders' }, { status: 500 });
   }
 }
@@ -451,13 +451,13 @@ export async function POST(req: NextRequest) {
     }
     const msg = error instanceof Error ? error.message : '';
     if (msg.includes('Transaction numbers') || msg.includes('not a replica set') || msg.includes('Sessions not supported') || msg.includes('code 20')) {
-      console.error('MongoDB transactions are required for order creation', msg);
+      console.error('MongoDB transactions are required for order creation', error instanceof Error ? error.name : 'UnknownError');
       return NextResponse.json(
         { error: 'Order creation is temporarily unavailable' },
         { status: 503 }
       );
     }
-    console.error('Error creating order:', error);
+    console.error('Error creating order:', error instanceof Error ? error.name : 'UnknownError');
     const errorStatus = (error as { status?: unknown } | null)?.status;
     const status = error instanceof SyntaxError ? 400 : (typeof errorStatus === 'number' ? errorStatus : 500);
     const publicMessage = status >= 400 && status < 500
@@ -547,7 +547,7 @@ export async function PUT(req: NextRequest) {
     if (error instanceof RequestValidationError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('Error updating order status:', error);
+    console.error('Error updating order status:', error instanceof Error ? error.name : 'UnknownError');
     return NextResponse.json({ error: 'Failed to update order status' }, { status: 500 });
   }
 }

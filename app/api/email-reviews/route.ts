@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
       .sort({ createdAt: -1 }).limit(100).lean();
     return NextResponse.json({ reviews });
   } catch (error) {
-    console.error('Failed to list email reviews:', error);
+    console.error('Failed to list email reviews:', error instanceof Error ? error.name : 'UnknownError');
     return NextResponse.json({ error: 'Could not load reviews' }, { status: 500 });
   }
 }

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { AlertTriangle, Search, Server, User, Clock, TrendingDown, AlertCircle, CheckCircle2, XCircle, RefreshCw, Filter, Download, ChevronRight, Calendar } from "lucide-react";
@@ -180,21 +179,15 @@ export default function ErrorsPage() {
       setRefreshing(isRefresh);
       setApiError(null);
       
-      console.log('API URL:', `${process.env.NEXT_PUBLIC_API_URL}/errors`);
       
       const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/errors`);
       
-      console.log('Response status:', response.status);
-      console.log('Response ok:', response.ok);
       
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
       }
       
       const data = await response.json();
-      console.log('Full API Response:', data);
-      console.log('Type of response:', typeof data);
-      console.log('Is array:', Array.isArray(data));
       
       // Handle multiple possible response formats
       let errorsArray = [];
@@ -202,26 +195,19 @@ export default function ErrorsPage() {
       if (Array.isArray(data)) {
         // Direct array response
         errorsArray = data;
-        console.log('Using direct array format');
       } else if (data && Array.isArray(data.errors)) {
         // Wrapped in errors property
         errorsArray = data.errors;
-        console.log('Using wrapped errors format');
       } else if (data && Array.isArray(data.data)) {
         // Wrapped in data property
         errorsArray = data.data;
-        console.log('Using wrapped data format');
       } else {
-        console.error('Unexpected data format:', data);
         throw new Error('Unexpected data format received from API');
       }
       
-      console.log('Errors array length:', errorsArray.length);
-      console.log('First error:', errorsArray[0]);
       
       if (Array.isArray(errorsArray) && errorsArray.length > 0) {
-        const mappedErrors = errorsArray.map((error: any, index: number) => {
-          console.log(`Processing error ${index}:`, error);
+        const mappedErrors = errorsArray.map((error: { errorMessage?: string; message?: string; type?: string; severity?: string; timestamp?: string }, index: number) => {
           return {
             id: index + 1,
             message: error.errorMessage || error.message || 'Unknown error',
@@ -231,15 +217,13 @@ export default function ErrorsPage() {
           };
         });
         
-        console.log('Mapped errors:', mappedErrors);
         setErrors(mappedErrors);
       } else {
-        console.log('No errors in response');
         setErrors([]);
       }
-    } catch (error: any) {
-      console.error("Error fetching errors:", error);
-      setApiError(error.message);
+    } catch (error: unknown) {
+      console.error("Error fetching errors:", error instanceof Error ? error.name : 'UnknownError');
+      setApiError(error instanceof Error ? error.message : 'Failed to fetch errors');
       setErrors([]);
     } finally {
       setLoading(false);

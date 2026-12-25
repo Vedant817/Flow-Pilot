@@ -81,7 +81,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if ((error as { status?: number })?.status === 409) {
       return NextResponse.json({ error: error instanceof Error ? error.message : 'Catalog reconciliation required' }, { status: 409 });
     }
-    console.error('Could not handle inbound order draft:', error);
+    console.error('Could not handle inbound order draft:', error instanceof Error ? error.name : 'UnknownError');
     return NextResponse.json({ error: 'Could not handle draft' }, { status: 500 });
   }
 }

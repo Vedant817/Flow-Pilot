@@ -122,7 +122,7 @@ export async function POST(req: NextRequest) {
     if (e instanceof RequestValidationError) {
       return NextResponse.json({ error: e.message }, { status: e.status });
     }
-    console.error('validate failed', e);
+    console.error('validate failed', e instanceof Error ? e.name : 'UnknownError');
     return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }
 }

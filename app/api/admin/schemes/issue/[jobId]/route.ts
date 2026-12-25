@@ -15,7 +15,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ job
     if (error instanceof AuthorizationError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('GET issue job failed', error);
+    console.error('GET issue job failed', error instanceof Error ? error.name : 'UnknownError');
     return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }
 }

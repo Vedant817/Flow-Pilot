@@ -41,7 +41,7 @@ export async function GET(
     }
     return NextResponse.json(toPublicOrderTracking(order), { headers });
   } catch (error) {
-    console.error('Public order tracking failed:', error);
+    console.error('Public order tracking failed:', error instanceof Error ? error.name : 'UnknownError');
     return NextResponse.json(
       { error: 'Unable to load tracking information' },
       { status: 500, headers }

@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
       .sort({ createdAt: -1 }).limit(100).lean();
     return NextResponse.json({ drafts });
   } catch (error) {
-    console.error('Failed to list inbound order drafts:', error);
+    console.error('Failed to list inbound order drafts:', error instanceof Error ? error.name : 'UnknownError');
     return NextResponse.json({ error: 'Could not load drafts' }, { status: 500 });
   }
 }

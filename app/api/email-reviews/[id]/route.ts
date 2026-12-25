@@ -81,7 +81,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if (!review) return NextResponse.json({ error: 'Review not found or already handled' }, { status: 409 });
     return NextResponse.json({ review });
   } catch (error) {
-    console.error('Failed to resolve email review:', error);
+    console.error('Failed to resolve email review:', error instanceof Error ? error.name : 'UnknownError');
     return error instanceof ReviewConflict
       ? NextResponse.json({ error: error.message }, { status: 409 })
       : NextResponse.json({ error: 'Could not resolve review' }, { status: 500 });

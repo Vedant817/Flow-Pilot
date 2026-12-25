@@ -63,7 +63,7 @@ export async function GET(req: NextRequest) {
     if (e instanceof CursorError) {
       return NextResponse.json({ error: e.message }, { status: e.status });
     }
-    console.error('GET /api/coupons failed', e);
+    console.error('GET /api/coupons failed', e instanceof Error ? e.name : 'UnknownError');
     return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }
 }

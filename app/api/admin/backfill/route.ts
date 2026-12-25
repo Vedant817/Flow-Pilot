@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
     await bootstrapKnowledge();
     return NextResponse.json({ ok: true, rollupDocs, message: 'Rollups rebuilt and knowledge seeded.' });
   } catch (error) {
-    console.error('Backfill failed:', error);
+    console.error('Backfill failed:', error instanceof Error ? error.name : 'UnknownError');
     return NextResponse.json({ error: 'Backfill failed' }, { status: 500 });
   }
 }

@@ -264,7 +264,7 @@ export async function GET(request: NextRequest) {
         if (error instanceof AuthorizationError) {
             return NextResponse.json({ error: error.message }, { status: error.status });
         }
-        console.error("Error generating enhanced deadstock report:", error);
+        console.error("Error generating enhanced deadstock report:", error instanceof Error ? error.name : 'UnknownError');
         return NextResponse.json({
             error: "Failed to generate deadstock report",
             details: error instanceof Error ? error.message : "Unknown error"

@@ -21,7 +21,7 @@ export async function GET() {
     if (error instanceof AuthorizationError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('RFM segmentation failed:', error);
+    console.error('RFM segmentation failed:', error instanceof Error ? error.name : 'UnknownError');
     return NextResponse.json({ error: 'Segmentation failed' }, { status: 500 });
   }
 }

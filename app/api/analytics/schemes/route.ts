@@ -26,7 +26,7 @@ export async function GET(_req: NextRequest) {
     if (e instanceof AuthorizationError) {
       return NextResponse.json({ error: e.message }, { status: e.status });
     }
-    console.error('analytics/schemes failed', e);
+    console.error('analytics/schemes failed', e instanceof Error ? e.name : 'UnknownError');
     return NextResponse.json({ error: 'Failed' }, { status: 500 });
   }
 }

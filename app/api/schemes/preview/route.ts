@@ -137,7 +137,7 @@ export async function POST(req: NextRequest) {
     if (e instanceof AuthorizationError) {
       return NextResponse.json({ error: e.message }, { status: e.status });
     }
-    console.error('preview failed', e);
+    console.error('preview failed', e instanceof Error ? e.name : 'UnknownError');
     return NextResponse.json({ error: 'Preview failed' }, { status: 500 });
   }
 }

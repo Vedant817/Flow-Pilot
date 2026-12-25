@@ -59,7 +59,7 @@ export async function GET(request: NextRequest) {
         if (error instanceof CursorError) {
             return NextResponse.json({ success: false, error: error.message }, { status: error.status });
         }
-        console.error("Error fetching errors:", error);
+        console.error("Error fetching errors:", error instanceof Error ? error.name : 'UnknownError');
         return NextResponse.json(
             {
                 success: false,
@@ -165,7 +165,7 @@ export async function POST(request: NextRequest) {
         if (error instanceof AuthorizationError) {
             return NextResponse.json({ success: false, error: error.message }, { status: error.status });
         }
-        console.error("Error adding error log:", error);
+        console.error("Error adding error log:", error instanceof Error ? error.name : 'UnknownError');
 
         // Handle mongoose validation errors
         if (error instanceof Error && error.name === 'ValidationError') {
@@ -256,7 +256,7 @@ export async function DELETE(request: NextRequest) {
         if (error instanceof AuthorizationError) {
             return NextResponse.json({ success: false, error: error.message }, { status: error.status });
         }
-        console.error("Error deleting errors:", error);
+        console.error("Error deleting errors:", error instanceof Error ? error.name : 'UnknownError');
 
         const errorMessage = error instanceof Error
             ? error.message

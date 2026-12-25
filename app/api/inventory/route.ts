@@ -78,7 +78,7 @@ export async function GET(request: NextRequest) {
         if (error instanceof CursorError) {
             return NextResponse.json({ error: error.message }, { status: error.status });
         }
-        console.error(error);
+        console.error(error instanceof Error ? error.name : 'UnknownError');
         return NextResponse.json({ error: "Failed to fetch inventory" }, { status: 500 });
     }
 }
@@ -141,7 +141,7 @@ export async function POST(request: NextRequest) {
         if (error instanceof RequestValidationError) {
             return NextResponse.json({ error: error.message }, { status: error.status });
         }
-        console.error(error);
+        console.error(error instanceof Error ? error.name : 'UnknownError');
         return NextResponse.json({ error: "Failed to create inventory item" }, { status: 500 });
     }
 }
