@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { AuthorizationError, requireCapability } from '@/lib/auth';
+import { timingSafeEqual } from 'crypto';
+import { AuthorizationError, isAdminSecretValid, requireCapability } from '@/lib/auth';
 import dbConnect from '@/lib/mongodb';
-import { drainShopifyJobs } from '@/lib/shopify/jobs';
+import { drainAllShopifyWorkspaces, drainShopifyJobs } from '@/lib/shopify/jobs';
 import { enqueueShopifyJob, type ShopifyDb } from '@/lib/shopify/connection';
 import type { SyncDb } from '@/lib/shopify/sync';
 
@@ -43,7 +44,55 @@ export async function POST(request: NextRequest) {
   }
 }
 
-/** Cron-friendly reconcile trigger (same maintenance auth as POST). */
+function bearerEquals(header: string | null, secret: string | undefined): boolean {
+  if (!header || !secret) return false;
+  const expected = Buffer.from(secret);
+  const provided = Buffer.from(header);
+  return expected.length === provided.length && timingSafeEqual(expected, provided);
+}
+
+function isCronAuthorized(request: NextRequest): boolean {
+  if (isAdminSecretValid(request)) return true;
+  const authorization = request.headers.get('authorization') ?? '';
+  return authorization.startsWith('Bearer ')
+    && bearerEquals(authorization.slice('Bearer '.length), process.env.CRON_SECRET?.trim());
+}
+
+/**
+ * Periodic reconcile (vercel.json cron). A maintenance-secret caller sweeps
+ * every workspace with an active shop; a signed-in workspace admin
+ * reconciles only their own workspace. Neither path accepts anonymous calls.
+ */
 export async function GET(request: NextRequest) {
-  return POST(request);
+  try {
+    if (isCronAuthorized(request)) {
+      const conn = await dbConnect();
+      const db = conn.connection.db! as unknown as SyncDb;
+      const results = await drainAllShopifyWorkspaces(db, fetch as never, 10);
+      return NextResponse.json({ mode: 'sweep', results });
+    }
+
+    const auth = await requireCapability('service.shopifySync', request);
+    const conn = await dbConnect();
+    const db = conn.connection.db! as unknown as SyncDb;
+    const active = await db.collection('shop_connections').findOne({
+      orgId: auth.orgId,
+      status: 'active',
+    });
+    if (active?.shopDomain) {
+      await enqueueShopifyJob(db as unknown as ShopifyDb, {
+        orgId: auth.orgId,
+        shopDomain: String(active.shopDomain),
+        type: 'shopify/bootstrap-sync',
+      });
+    }
+    const result = await drainShopifyJobs(db, auth.orgId, fetch as never, 10);
+    return NextResponse.json({ mode: 'org', orgId: auth.orgId, ...result });
+  } catch (error: unknown) {
+    if (error instanceof AuthorizationError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    console.error('Shopify reconcile failed', error instanceof Error ? error.name : 'UnknownError');
+    return NextResponse.json({ error: 'Shopify reconcile failed' }, { status: 500 });
+  }
 }

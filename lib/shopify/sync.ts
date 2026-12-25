@@ -25,6 +25,7 @@ export interface SyncCollection {
   ): Promise<unknown>;
   deleteOne(filter: Record<string, unknown>): Promise<unknown>;
   insertOne(doc: Record<string, unknown>): Promise<unknown>;
+  distinct(field: string, filter: Record<string, unknown>): Promise<unknown[]>;
   findOneAndUpdate(
     filter: Record<string, unknown>,
     update: Record<string, unknown>,

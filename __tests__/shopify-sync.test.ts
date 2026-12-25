@@ -1,7 +1,7 @@
 /** @jest-environment node */
 jest.unmock('mongodb');
 import { bootstrapShopifySync, type SyncDb } from '../lib/shopify/sync';
-import { drainShopifyJobs } from '../lib/shopify/jobs';
+import { drainAllShopifyWorkspaces, drainShopifyJobs } from '../lib/shopify/jobs';
 import { recomputeScoreboard } from '../lib/scoreboard/recompute';
 import {
   decryptAccessToken,
@@ -92,6 +92,10 @@ class FakeCollection {
   }
 
   async insertOne(doc: Doc) { this.docs.push(doc); return { insertedId: doc._id ?? 'new' }; }
+
+  async distinct(field: string, filter: Record<string, any>) {
+    return [...new Set(this.docs.filter((d) => matches(d, filter)).map((d) => d[field]))];
+  }
 }
 
 function makeDb(collections: Record<string, FakeCollection>): SyncDb {
@@ -319,6 +323,30 @@ test('expired access token without a refresh token fails closed', async () => {
   await expect(bootstrapShopifySync(db, {
     orgId: 'org_a', shopDomain: 'acme.myshopify.com', http, now: NOW,
   })).rejects.toThrow('no refresh token is stored');
+});
+
+test('reconcile sweep enqueues a bootstrap for every active workspace', async () => {
+  const collections: Record<string, FakeCollection> = {
+    shop_connections: new FakeCollection([
+      { _id: 'c1', orgId: 'org_a', shopDomain: 'acme.myshopify.com', status: 'active', accessTokenEnc: 'revoked' },
+      { _id: 'c2', orgId: 'org_b', shopDomain: 'beta.myshopify.com', status: 'active', accessTokenEnc: 'revoked' },
+      { _id: 'c3', orgId: 'org_c', shopDomain: 'gone.myshopify.com', status: 'uninstalled', accessTokenEnc: 'revoked' },
+    ]),
+    shopify_jobs: new FakeCollection([]),
+    flowpoint_inventory: new FakeCollection([]),
+    flowpoint_orders: new FakeCollection([]),
+  };
+  const db = makeDb(collections) as never;
+  const { http } = fakeHttp();
+
+  const results = await drainAllShopifyWorkspaces(db, http, 5, NOW);
+
+  expect(results.map((r) => r.orgId)).toEqual(['org_a', 'org_b']);
+  // Revoked tokens fail the bootstrap inside the drain; the sweep still
+  // visited every active workspace instead of stopping at the first failure.
+  expect(results.every((r) => r.failed === 1)).toBe(true);
+  const bootstraps = collections.shopify_jobs.docs.filter((j) => j.type === 'shopify/bootstrap-sync');
+  expect(bootstraps.map((j) => j.orgId)).toEqual(['org_a', 'org_b']);
 });
 
 test('refreshOfflineToken parses rotation and rejects HTTP failures', async () => {

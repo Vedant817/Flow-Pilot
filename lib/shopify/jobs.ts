@@ -138,6 +138,58 @@ export async function processRecomputeRequests(
   return processed;
 }
 
+/** Enqueue a full bootstrap (the reconcile pass) for one workspace. */
+export async function enqueueBootstrapJob(
+  db: SyncDb,
+  orgId: string,
+  shopDomain: string,
+  now = new Date(),
+): Promise<void> {
+  await db.collection('shopify_jobs').insertOne({
+    orgId,
+    shopDomain,
+    type: 'shopify/bootstrap-sync',
+    status: 'queued',
+    attempts: 0,
+    createdAt: now,
+  });
+}
+
+export interface WorkspaceDrainResult {
+  orgId: string;
+  processed: number;
+  failed: number;
+  recomputed: number;
+}
+
+/**
+ * Periodic reconcile sweep used by the scheduled cron: enqueue a bootstrap
+ * resync for every workspace with an active shop, then drain its queue.
+ * A failure in one workspace never stops the sweep.
+ */
+export async function drainAllShopifyWorkspaces(
+  db: SyncDb & JobDb,
+  http: ShopifyHttp,
+  limitPerOrg = 10,
+  now = new Date(),
+): Promise<WorkspaceDrainResult[]> {
+  const orgIds = await db.collection('shop_connections').distinct('orgId', { status: 'active' });
+  const results: WorkspaceDrainResult[] = [];
+  for (const value of orgIds) {
+    const orgId = String(value);
+    const connection = await db.collection('shop_connections').findOne({
+      orgId,
+      status: 'active',
+    });
+    if (connection?.shopDomain) {
+      await enqueueBootstrapJob(db, orgId, String(connection.shopDomain), now);
+    }
+    const drained = await drainShopifyJobs(db, orgId, http, limitPerOrg);
+    results.push({ orgId, ...drained });
+  }
+  return results;
+}
+
 export async function drainShopifyJobs(
   db: SyncDb & JobDb,
   orgId: string,
