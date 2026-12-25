@@ -76,8 +76,9 @@ jest.mock('../lib/mongodb', () => ({
     connection: {
       db: {
         collection: jest.fn((name: string) => ({
-          findOne: jest.fn(async () => name === 'integration_cursors' ? { historyId: '100' } : null),
+          findOne: jest.fn(async () => name === 'integration_cursors' ? { historyId: '100', updatedAt: new Date() } : null),
           updateOne: jest.fn(async () => ({ modifiedCount: 1 })),
+          insertOne: jest.fn(async () => ({ insertedId: 'incident-1' })),
         })),
       },
     },
@@ -85,6 +86,7 @@ jest.mock('../lib/mongodb', () => ({
 }));
 jest.mock('../lib/distributed-lock', () => ({
   acquireLock: jest.fn(async () => true),
+  refreshLock: jest.fn(async () => true),
   releaseLock: jest.fn(async () => undefined),
 }));
 
@@ -96,6 +98,7 @@ jest.mock('googleapis', () => {
         list: jest.fn(),
       },
       messages: {
+        list: jest.fn(),
         get: jest.fn(),
         attachments: {
           get: jest.fn(),
@@ -469,5 +472,51 @@ describe('Gmail Webhook API', () => {
     expect(consoleErrorSpy).toHaveBeenCalledWith('Error processing Gmail webhook', 'Error');
     // Ensure the failed message is not classified or persisted.
     expect(consoleSpy).not.toHaveBeenCalledWith(expect.stringContaining('Email classified as:'));
+  });
+
+  it('recovers from expired history with a bounded deduped resync', async () => {
+    const incidentInsert = jest.fn(async () => ({ insertedId: 'incident-1' }));
+    (connectToDatabase as jest.Mock).mockResolvedValueOnce({
+      connection: { db: { collection: (name: string) => ({
+        findOne: jest.fn(async () => name === 'integration_cursors'
+          ? { historyId: '100', updatedAt: new Date() } : null),
+        updateOne: jest.fn(async () => ({ modifiedCount: 1 })),
+        insertOne: name === 'gmail_incidents' ? incidentInsert : jest.fn(async () => ({})),
+      }) } },
+    });
+    (mockedGmail.users.history.list as jest.Mock).mockRejectedValue(
+      Object.assign(new Error('Invalid history event'), { code: 404 }),
+    );
+    (mockedGmail.users.messages.list as jest.Mock).mockResolvedValue({
+      data: { messages: [{ id: 'resync-1' }] },
+    });
+    (mockedGmail.users.messages.get as jest.Mock).mockResolvedValue({
+      data: { payload: {
+        headers: [{ name: 'From', value: 'buyer@example.com' }],
+        body: { data: Buffer.from('Great service, thanks!').toString('base64') },
+      } },
+    });
+    mockClassify.mockResolvedValue(mockScores('feedback'));
+
+    const response = await POST(mockWebhookRequest('12350'));
+
+    expect(response.status).toBe(200);
+    expect(incidentInsert).toHaveBeenCalledWith(expect.objectContaining({
+      orgId: 'org_test', reason: 'history_expired',
+      cursorHistoryId: '100', notificationHistoryId: '12350',
+    }));
+    expect(mockedGmail.users.messages.list).toHaveBeenCalledWith(
+      expect.objectContaining({ q: expect.stringMatching(/^after:\d+$/) }),
+    );
+    expect(classifyEmail).toHaveBeenCalledWith('Great service, thanks!', expect.any(String));
+  });
+
+  it('stops and reports lease loss instead of advancing the cursor', async () => {
+    const { refreshLock } = jest.requireMock('../lib/distributed-lock') as any;
+    refreshLock.mockResolvedValueOnce(false);
+    mockHistoryList('lease-lost-message');
+    const response = await POST(mockWebhookRequest('12351'));
+    expect(response.status).toBe(503);
+    expect(classifyEmail).not.toHaveBeenCalled();
   });
 });

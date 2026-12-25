@@ -103,7 +103,8 @@ export type CapabilityId =
   | 'tenant.feedback.write'
   | 'tenant.errors.read'
   | 'admin.operate'
-  | 'admin.shopify.connect';
+  | 'admin.shopify.connect'
+  | 'admin.gmail.connect';
 
 export interface CapabilityDefinition {
   readonly access: AccessLevel;
@@ -259,6 +260,11 @@ export const CAPABILITIES: Readonly<Record<CapabilityId, CapabilityDefinition>> 
     access: 'admin',
     permission: 'admin:operate',
     description: 'Administrative operations scoped to the active workspace.',
+  },
+  'admin.gmail.connect': {
+    access: 'admin',
+    permission: 'admin:operate',
+    description: 'Connect or disconnect the workspace Gmail mailbox. Members cannot manage it.',
   },
   'admin.shopify.connect': {
     access: 'admin',

@@ -13,7 +13,13 @@ import { Error as ErrorModel } from '@/models/Error';
 import { EmailReview } from '@/models/EmailReview';
 import { InboundOrderDraft } from '@/models/InboundOrderDraft';
 import connectToDatabase from '@/lib/mongodb';
-import { acquireLock, releaseLock } from '@/lib/distributed-lock';
+import { acquireLock, refreshLock, releaseLock } from '@/lib/distributed-lock';
+import {
+  GMAIL_INGESTION_BOUNDS,
+  ingestionBudgetExceeded,
+  isHistoryExpiredError,
+  resyncAfterEpochSeconds,
+} from '@/lib/gmail/recovery';
 import { createGmailClient } from '@/lib/integrations/google-credentials';
 import { createInboundOrder } from '@/lib/orders/inbound';
 
@@ -29,6 +35,43 @@ interface GmailCursor {
   orgId: string;
   provider: 'gmail';
   updatedAt: Date;
+  lastRecovery?: { reason: string; at: Date; resyncAfterEpoch: number };
+}
+
+class LeaseLostError extends Error {
+  constructor() {
+    super('Gmail ingestion lease lost');
+    this.name = 'LeaseLostError';
+  }
+}
+
+async function assertIngestionLease(lockKey: string, lockOwner: string): Promise<void> {
+  const renewed = await refreshLock(lockKey, 120_000, lockOwner).catch(() => false);
+  if (!renewed) throw new LeaseLostError();
+}
+
+/** Bounded recent-message listing used only after history expiry. */
+async function listRecentMessageIds(
+  gmail: gmail_v1.Gmail,
+  afterEpochSeconds: number,
+): Promise<{ ids: string[]; truncated: boolean }> {
+  const ids: string[] = [];
+  let pageToken: string | undefined;
+  for (let page = 0; page < GMAIL_INGESTION_BOUNDS.maxResyncPages; page++) {
+    const response = await gmail.users.messages.list({
+      userId: 'me',
+      labelIds: ['INBOX'],
+      q: `after:${afterEpochSeconds}`,
+      maxResults: 100,
+      pageToken,
+    });
+    for (const message of response.data.messages ?? []) {
+      if (message.id) ids.push(message.id);
+    }
+    pageToken = response.data.nextPageToken ?? undefined;
+    if (!pageToken) break;
+  }
+  return { ids, truncated: Boolean(pageToken) };
 }
 
 interface PubSubPushBody {
@@ -193,6 +236,7 @@ export async function POST(req: NextRequest) {
     ? message.messageId
     : `notification:${Date.now()}`;
   let lockAcquired = false;
+  let runTruncated = false;
   try {
     const conn = await connectToDatabase();
     const decoded = Buffer.from(message.data, 'base64').toString('utf-8');
@@ -230,21 +274,58 @@ export async function POST(req: NextRequest) {
     }
 
     const gmail = await createGmailClient(orgId);
-    const historyItems = [];
+    const historyItems: gmail_v1.Schema$History[] = [];
+    let currentHistoryId = cursor.historyId;
+    let expiredHistory = false;
     let pageToken: string | undefined;
-    do {
-      const historyResponse = await gmail.users.history.list({
-        userId: 'me',
-        startHistoryId: cursor.historyId,
-        pageToken,
-      });
-      historyItems.push(...(historyResponse.data.history ?? []));
-      pageToken = historyResponse.data.nextPageToken ?? undefined;
-    } while (pageToken);
+    try {
+      let pages = 0;
+      do {
+        const historyResponse = await gmail.users.history.list({
+          userId: 'me',
+          startHistoryId: cursor.historyId,
+          pageToken,
+        });
+        pages += 1;
+        historyItems.push(...(historyResponse.data.history ?? []));
+        pageToken = historyResponse.data.nextPageToken ?? undefined;
+        if (pageToken && pages >= GMAIL_INGESTION_BOUNDS.maxHistoryPages) {
+          runTruncated = true;
+          break;
+        }
+      } while (pageToken);
+    } catch (error) {
+      if (!isHistoryExpiredError(error)) throw error;
+      expiredHistory = true;
+    }
+
+    let recoveryAfterEpoch: number | undefined;
+    if (expiredHistory) {
+      // The cursor aged out of Gmail history. Record the incident and run a
+      // bounded, deduplicated resync over a recent window instead of
+      // retrying the dead cursor or silently jumping past the gap.
+      recoveryAfterEpoch = resyncAfterEpochSeconds(cursor.updatedAt, new Date());
+      await conn.connection.db!.collection('gmail_incidents').insertOne({
+        orgId,
+        reason: 'history_expired',
+        cursorHistoryId: cursor.historyId,
+        notificationHistoryId: decodedMessage.historyId,
+        resyncAfterEpoch: recoveryAfterEpoch,
+        at: new Date(),
+      } as never).catch(() => undefined);
+      const recent = await listRecentMessageIds(gmail, recoveryAfterEpoch);
+      if (recent.truncated) runTruncated = true;
+      for (const id of recent.ids) {
+        historyItems.push({ messagesAdded: [{ message: { id } }] });
+      }
+    }
+    const runStartedAt = Date.now();
+    let processedCount = 0;
 
     if (historyItems.length > 0) {
       const processedMessageIds = new Set<string>();
       for (const historyItem of historyItems) {
+        if (runTruncated) break;
         if (historyItem.messagesAdded) {
           for (const messageAdded of historyItem.messagesAdded) {
             const sourceMessageId = messageAdded.message?.id;
@@ -252,6 +333,12 @@ export async function POST(req: NextRequest) {
               processedMessageIds.add(sourceMessageId);
               const processedId = `gmail:${orgId}:${sourceMessageId}`;
               if (await processedCol.findOne({ _id: processedId })) continue;
+              await assertIngestionLease(lockKey, lockOwner);
+              if (ingestionBudgetExceeded(runStartedAt, processedCount, Date.now())) {
+                runTruncated = true;
+                break;
+              }
+              processedCount += 1;
               const emailDetails = await getEmailDetails(sourceMessageId, gmail);
               if (emailDetails && emailDetails.body) {
                 if (!emailDetails.senderEmail.includes('@')) {
@@ -400,6 +487,21 @@ export async function POST(req: NextRequest) {
                 break;
               }
             }
+              } else {
+                // Never drop unusable mail silently: record an explicit
+                // operator-visible exception before dedupe-marking it.
+                try {
+                  await new ErrorModel({
+                    orgId,
+                    sourceMessageId,
+                    errorMessage: 'Inbound email has no usable body',
+                    type: 'Customer',
+                    severity: 'low',
+                    timestamp: new Date(),
+                  }).save();
+                } catch (error) {
+                  if (!isDuplicateKeyError(error)) throw error;
+                }
               }
               await processedCol.updateOne(
                 { _id: processedId },
@@ -407,21 +509,38 @@ export async function POST(req: NextRequest) {
                 { upsert: true }
               );
             }
+            // Checkpoint after each fully processed history item so a
+            // truncated run resumes instead of losing the tail.
+            if (!runTruncated && historyItem.id && BigInt(historyItem.id) > BigInt(currentHistoryId)) {
+              await cursorCollection.updateOne(
+                { _id: cursorId, historyId: currentHistoryId },
+                { $set: { historyId: historyItem.id, updatedAt: new Date() } },
+              );
+              currentHistoryId = historyItem.id;
+            }
         }
       }
     }
     }
 
-    await cursorCollection.updateOne(
-      { _id: cursorId, historyId: cursor.historyId },
-      {
-        $set: {
-          historyId: decodedMessage.historyId,
-          updatedAt: new Date(),
-        },
-      }
-    );
+    if (!runTruncated) {
+      await cursorCollection.updateOne(
+        { _id: cursorId, historyId: currentHistoryId },
+        {
+          $set: {
+            historyId: decodedMessage.historyId,
+            updatedAt: new Date(),
+            ...(expiredHistory && recoveryAfterEpoch !== undefined
+              ? { lastRecovery: { reason: 'history_expired', at: new Date(), resyncAfterEpoch: recoveryAfterEpoch } }
+              : {}),
+          },
+        }
+      );
+    }
   } catch (e) {
+    if (e instanceof LeaseLostError) {
+      return jsonResponse({ error: 'Ingestion lease lost; retry shortly' }, 503);
+    }
     // Google client errors can carry bearer/refresh credentials in request config.
     console.error('Error processing Gmail webhook', e instanceof Error ? e.name : 'UnknownError');
     return jsonResponse({ error: 'Webhook processing failed' }, 500);
@@ -431,5 +550,5 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  return jsonResponse({ ok: true });
+  return jsonResponse(runTruncated ? { ok: true, truncated: true } : { ok: true });
 }

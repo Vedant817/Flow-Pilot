@@ -122,6 +122,18 @@ Code passing unit tests/build/CI is not live-service or production certification
   - **Acceptance:** nested MIME, attachment failures, stale/expired/out-of-order
     history, partial page failures, concurrent notifications and forged mailbox
     identity cannot lose or duplicate an order.
+  - **Slice landed:** `lib/gmail/recovery.ts` + webhook changes — history 404 is
+    detected and becomes an incident (`gmail_incidents`) with a bounded,
+    deduped resync over a recent window (synthesized through the same
+    per-message pipeline); the ingestion lease renews per message and loss
+    stops the run with 503 before the cursor advances; pages/messages/time are
+    bounded (`truncated` keeps the checkpointed cursor for the next
+    notification); the cursor checkpoints after each fully processed history
+    item; empty-body mail persists an explicit error record instead of
+    vanishing; `POST /api/gmail/disconnect` revokes a workspace credential.
+    Verified by `gmail-recovery` + `gmail-webhook` + `gmail-disconnect` suites.
+    Remaining: per-workspace Pub/Sub channel binding (still one global
+    `GMAIL_ORG_ID`) and live Google certification.
 
 ### 4. Coupon issuance/reversal recovery and promotion consistency
 

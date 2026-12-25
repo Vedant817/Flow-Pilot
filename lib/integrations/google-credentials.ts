@@ -41,6 +41,14 @@ export async function saveGoogleRefreshToken(orgId: string, userId: string, toke
   );
 }
 
+/** Revoke a workspace Gmail connection by deleting its stored credential. */
+export async function deleteGoogleCredential(orgId: string): Promise<boolean> {
+  const conn = await dbConnect();
+  const result = await conn.connection.db!.collection('integration_credentials')
+    .deleteOne({ orgId, provider: 'gmail' });
+  return (result as { deletedCount?: number }).deletedCount === 1;
+}
+
 export async function createGmailClient(orgId: string) {
   const client = createGoogleOAuthClient();
   const conn = await dbConnect();
