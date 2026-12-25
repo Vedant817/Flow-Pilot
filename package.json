@@ -15,7 +15,10 @@
     "test:coverage": "jest --coverage",
     "data:import:uci": "tsx scripts/import-uci-retail.ts",
     "data:import:daily": "tsx scripts/import-daily-public.ts",
-    "data:migrate-workspace": "tsx scripts/migrate-workspace.ts"
+    "data:migrate-workspace": "tsx scripts/migrate-workspace.ts",
+    "backup:create": "tsx scripts/backup.ts",
+    "backup:prune": "tsx scripts/backup.ts --prune-only",
+    "backup:restore-drill": "tsx scripts/restore-drill.ts"
   },
   "dependencies": {
     "@ariakit/react": "^0.4.15",

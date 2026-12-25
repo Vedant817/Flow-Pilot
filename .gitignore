@@ -47,6 +47,9 @@ next-env.d.ts
 
 attachments
 
+# Encrypted backup artifacts and sidecar manifests (keys live outside the repo)
+/backups/
+
 client_secret*.json
 service-account*.json
 

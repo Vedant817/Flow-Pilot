@@ -1,0 +1,42 @@
+name: Backup
+
+on:
+  schedule:
+    # Daily logical backup (RPO 24h). See docs/backup-restore-runbook.md.
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    name: Encrypted logical backup
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MONGO_URI: ${{ secrets.MONGO_URI }}
+      BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+      BACKUP_SOURCE_DB: ${{ vars.BACKUP_SOURCE_DB }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - name: Skip when backup secrets are not configured
+        run: |
+          if [ -z "$MONGO_URI" ] || [ -z "$BACKUP_ENCRYPTION_KEY" ]; then
+            echo "Backup secrets are not configured; skipping (see docs/backup-restore-runbook.md)."
+            exit 0
+          fi
+          npm ci --ignore-scripts
+          npm run backup:create -- --out-dir backups --prune
+      - name: Upload encrypted artifact
+        if: env.MONGO_URI != '' && env.BACKUP_ENCRYPTION_KEY != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: flowpilot-backup-${{ github.run_id }}
+          path: backups/*.fpbackup
+          retention-days: 14
+          if-no-files-found: ignore

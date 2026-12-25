@@ -530,6 +530,37 @@ Code passing unit tests/build/CI is not live-service or production certification
     production recovery runbook.
   - **Acceptance:** actual disposable restore proves recovered data; corruption,
     wrong key, interrupted backup/restore and partial output fail safely.
+  - **Slice landed:** logical backup/restore tooling in `lib/backup/` plus
+    `scripts/backup.ts` / `scripts/restore-drill.ts` (npm:
+    `backup:create`, `backup:prune`, `backup:restore-drill`) and a scheduled
+    GitHub Actions backup workflow. Snapshots cover the canonical tenant,
+    operational, financial, and credential collections (demo/reference
+    imports and ephemeral locks/buckets/OAuth states excluded), record
+    per-collection counts/SHA-256 hashes, index and Atlas search-index specs,
+    and outbox status counts; the create path tries a snapshot transaction
+    and otherwise requires explicit `--allow-sequential` with drift warnings
+    recorded in the manifest. Artifacts are AES-256-GCM encrypted
+    (`BACKUP_ENCRYPTION_KEY` from the secret manager only, fingerprint in the
+    authenticated header), written atomically with `0600` permissions to a
+    gitignored `BACKUP_DIR`, and never contain key material. Restore defaults
+    to an explicitly confirmed isolated test/rehearsal database, refuses the
+    source database and non-empty targets, verifies hashes/counts/ownership/
+    idempotency/outbox reconciliation and recreated indexes before reporting
+    success, drops the disposable target afterwards, and gates production
+    recovery behind `ALLOW_PRODUCTION_RESTORE=1` plus the runbook in
+    `docs/backup-restore-runbook.md`. Retention is GFS (daily 14d, weekly 8w,
+    monthly 6mo) with RPO 24h / RTO 4h targets and a per-collection retention
+    classification. Verified by `tsc --noEmit` clean, eslint clean on the new
+    files, a prune dry-run smoke command, and jest
+    (`backup-restore` + migration-framework + db-indexes + health/
+    observability suites — 37 tests) covering round-trip restore into a
+    disposable Db, wrong-key/tamper/truncation/hash failures, ownership and
+    idempotency reconciliation, target isolation, production gating, and
+    retention pruning. Remaining: executing the drill against a live Mongo
+    cluster and a real collector/object store (UNVERIFIED — no disposable
+    Mongo available in this environment); very large databases may exceed
+    transaction-snapshot limits and need the platform snapshot path noted in
+    the runbook.
 
 ### 18. Load, resilience and browser/accessibility certification
 
