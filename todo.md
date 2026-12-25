@@ -674,6 +674,29 @@ Code passing unit tests/build/CI is not live-service or production certification
   - **Acceptance:** clean required checks on the final commit and an evidence-based
     release checklist. No deployment, live integration or restore certification
     is inferred from a successful compile.
+  - **Slice landed:** repository-wide lint repaired without weakening rules
+    (298 problems → 0: explicit-`any` replaced with model/DTO/`Document`
+    types, unused imports/vars and dead reads removed, render-purity and
+    internal-navigation findings fixed); the advisory lint
+    `continue-on-error` was removed from `.github/workflows/verify.yml` now
+    that `npm run lint` is green. Dependencies triaged from 35 audit findings
+    (3 critical/16 high/16 moderate) to 4 high, all dev-only in the
+    Jest/jsdom/parse5 chain: non-breaking `npm audit fix` within ranges
+    (Next 16.5.3 — also clearing the build security advisory — Mongoose
+    9.13.6, Axios 1.23), Transformers 3.8.1 → 4.3.2 (classifier 8/8 + AI
+    suites green), and ExcelJS transitive overrides (`unzipper`, `uuid`) with
+    a local streaming-reader type. The Jest 30 stack was evaluated and
+    reverted (it grew findings to 22 via a new glob/minimatch chain while
+    jsdom stayed flagged); the residual is documented in
+    `docs/dependency-triage.md`. Final gate on this commit: `npm run verify`
+    green (typecheck + 91 jest suites / 554 tests + classifier 8/8 +
+    production build), `npm run lint` clean, and two stale test expectations
+    updated (carrier cron in `vercel.json`, proxy passthrough since #16).
+    `docs/RELEASE_CHECKLIST.md` now records lint/dependency status honestly.
+    Remaining by design: live deployment verification (real Clerk orgs,
+    transaction-capable Mongo, provider sandboxes, staging load/browser
+    passes) stays UNVERIFIED in earlier items — a green compile/test gate is
+    not production certification.
 
 ## Suggested dependency order
 

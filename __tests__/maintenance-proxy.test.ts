@@ -17,7 +17,11 @@ test.each(['/api/admin/outbox/process', '/api/admin/backfill', '/api/admin/schem
   '%s can reach its handler-level maintenance authentication without a browser session',
   async pathname => {
     const auth = Object.assign(jest.fn(async () => ({ userId: null })), { protect: jest.fn() });
-    expect(await handler(auth, { nextUrl: { pathname } })).toBeUndefined();
+    // The proxy now returns an explicit NextResponse.next() passthrough
+    // (carrying correlation headers) instead of undefined.
+    const response = await handler(auth, { nextUrl: { pathname } });
+    expect(response).toBeDefined();
+    expect(response?.status).toBe(200);
     expect(auth).not.toHaveBeenCalled();
     expect(auth.protect).not.toHaveBeenCalled();
   }
@@ -25,7 +29,9 @@ test.each(['/api/admin/outbox/process', '/api/admin/backfill', '/api/admin/schem
 
 test('Shopify webhooks reach the handler without a browser session', async () => {
   const auth = Object.assign(jest.fn(async () => ({ userId: null })), { protect: jest.fn() });
-  expect(await handler(auth, { nextUrl: { pathname: '/api/webhooks/shopify' } })).toBeUndefined();
+  const response = await handler(auth, { nextUrl: { pathname: '/api/webhooks/shopify' } });
+  expect(response).toBeDefined();
+  expect(response?.status).toBe(200);
   expect(auth).not.toHaveBeenCalled();
   expect(auth.protect).not.toHaveBeenCalled();
 });

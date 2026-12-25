@@ -7,10 +7,13 @@ production-certified. The eight-week roadmap is still incomplete.
 
 - Reconcile this thread's branch with the primary checkout without discarding
   either the security/transaction changes or the independent email workflows.
-- Require the GitHub verification check; review the advisory lint report and
-  resolve lint debt before treating lint as a required release gate.
-- Review current dependency advisories. Remaining high-severity findings need
-  remediation or documented, evidence-backed risk acceptance.
+- Require the GitHub verification check. Lint is a required, non-advisory
+  gate (`npm run lint` clean repo-wide as of P1 #20; the former
+  `continue-on-error` exception was removed).
+- Review current dependency advisories per `docs/dependency-triage.md`.
+  Remaining findings are 4 high in the dev-only Jest/jsdom chain, accepted
+  with documented rationale until the Jest 30/jsdom ecosystem catches up;
+  production runtime dependencies are clean.
 - Configure real Clerk organizations/roles and a transaction-capable MongoDB
   deployment. Exercise cross-tenant and wrong-role cases against real services.
 - Review database-index collisions/options and rehearse migrations on a backup.

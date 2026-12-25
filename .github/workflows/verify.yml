@@ -32,12 +32,9 @@ jobs:
       - run: npm run verify
 
   lint:
-    name: Lint debt (advisory)
+    name: Lint
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Existing lint debt is documented, not hidden by weakening ESLint rules.
-    # Remove this exception once the repository-wide debt is resolved.
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
