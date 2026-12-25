@@ -18,6 +18,7 @@ const serviceRoutes = createRouteMatcher([
     "/api/admin/outbox/process",
     "/api/admin/schemes/expire",
     "/api/admin/schemes/issue",
+    "/api/admin/shopify/process",
     "/api/admin/signals/rebuild",
 ]);
 

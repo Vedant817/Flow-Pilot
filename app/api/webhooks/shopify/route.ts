@@ -34,6 +34,24 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Webhook identity is incomplete' }, { status: 400 });
   }
 
+  let productId: string | undefined;
+  let orderId: string | undefined;
+  try {
+    const payload = JSON.parse(raw.toString('utf8')) as Record<string, unknown>;
+    const asId = (value: unknown): string | undefined =>
+      typeof value === 'number' && Number.isFinite(value)
+        ? String(value)
+        : typeof value === 'string' && /^\d+$/.test(value)
+          ? value
+          : undefined;
+    productId = asId(payload.product_id) ?? asId(payload.id);
+    orderId = topic.startsWith('orders/') ? asId(payload.id) : undefined;
+    if (topic.startsWith('products/') || topic === 'inventory_levels/update') orderId = undefined;
+    if (topic.startsWith('orders/')) productId = undefined;
+  } catch {
+    // A malformed body still claims the receipt; the worker refetches by topic.
+  }
+
   try {
     const conn = await dbConnect();
     const db = conn.connection.db! as unknown as ShopifyDb;
@@ -50,6 +68,8 @@ export async function POST(req: NextRequest) {
             type: 'shopify/webhook.received',
             topic,
             webhookId,
+            productId,
+            orderId,
           });
         } catch (error) {
           await releaseWebhookReceipt(db, shop, webhookId);

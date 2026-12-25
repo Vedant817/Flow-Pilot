@@ -75,6 +75,7 @@ export type CapabilityId =
   | 'public.shopifyWebhook'
   | 'service.outbox'
   | 'service.couponExpiry'
+  | 'service.shopifySync'
   | 'service.schemeIssue'
   | 'service.signalRebuild'
   | 'service.backfill'
@@ -130,6 +131,11 @@ export const CAPABILITIES: Readonly<Record<CapabilityId, CapabilityDefinition>> 
     access: 'service',
     permission: 'admin:operate',
     description: 'Expire issued coupons and lapsed schemes (maintenance actor).',
+  },
+  'service.shopifySync': {
+    access: 'service',
+    permission: 'admin:operate',
+    description: 'Drain queued Shopify sync/recompute jobs for one workspace.',
   },
   'service.schemeIssue': {
     access: 'service',

@@ -103,6 +103,8 @@ export async function enqueueShopifyJob(
     type: 'shopify/bootstrap-sync' | 'shopify/webhook.received';
     topic?: string;
     webhookId?: string;
+    productId?: string;
+    orderId?: string;
     now?: Date;
   },
 ): Promise<void> {
@@ -112,7 +114,10 @@ export async function enqueueShopifyJob(
     type: job.type,
     topic: job.topic,
     webhookId: job.webhookId,
+    productId: job.productId,
+    orderId: job.orderId,
     status: 'queued',
+    attempts: 0,
     createdAt: job.now ?? new Date(),
   });
 }
