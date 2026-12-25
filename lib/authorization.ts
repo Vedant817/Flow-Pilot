@@ -73,6 +73,7 @@ export type CapabilityId =
   | 'public.trackOrder'
   | 'public.gmailWebhook'
   | 'public.shopifyWebhook'
+  | 'public.stripeWebhook'
   | 'service.outbox'
   | 'service.couponExpiry'
   | 'service.shopifySync'
@@ -93,6 +94,7 @@ export type CapabilityId =
   | 'tenant.sync.read'
   | 'tenant.scoreboard.act'
   | 'tenant.costs.write'
+  | 'tenant.billing.manage'
   | 'tenant.coupons.read'
   | 'tenant.coupons.write'
   | 'tenant.copilot.use'
@@ -121,6 +123,10 @@ export const CAPABILITIES: Readonly<Record<CapabilityId, CapabilityDefinition>> 
   'public.shopifyWebhook': {
     access: 'public',
     description: 'Shopify webhook ingress. Authenticity is the app-secret HMAC, not a Clerk session.',
+  },
+  'public.stripeWebhook': {
+    access: 'public',
+    description: 'Stripe webhook ingress. Authenticity is the endpoint signing secret.',
   },
   'service.outbox': {
     access: 'service',
@@ -213,6 +219,11 @@ export const CAPABILITIES: Readonly<Record<CapabilityId, CapabilityDefinition>> 
   'tenant.costs.write': {
     access: 'tenant',
     description: 'Upload unit costs for the Flow Point scoreboard (available on Free).',
+  },
+  'tenant.billing.manage': {
+    access: 'tenant',
+    permission: 'admin:operate',
+    description: 'Start checkout or open the billing portal for the workspace.',
   },
   'tenant.coupons.read': {
     access: 'tenant',

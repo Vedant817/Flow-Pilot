@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
 import { AuthorizationError, requireCapability } from '@/lib/auth';
 import { parseCostCsv } from '@/lib/costs/csv';
+import { captureEvent } from '@/lib/analytics/posthog';
 
 const WINDOW_MS = 60 * 60 * 1000;
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -96,6 +97,11 @@ export async function POST(req: NextRequest) {
         createdAt: now,
       }),
     ]);
+
+    await captureEvent('cost_csv_uploaded', ctx.orgId, {
+      rowCount: parsed.rows.length,
+      matchedCount,
+    });
 
     return NextResponse.json(
       {

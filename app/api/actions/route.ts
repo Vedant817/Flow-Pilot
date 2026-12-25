@@ -6,6 +6,7 @@ import { SCOREBOARD } from '@/lib/scoreboard/constants';
 import { isRecommendationsActive } from '@/lib/scoreboard/rank';
 import { buildCsvExport, buildWhatsappExport, type ExportRow } from '@/lib/scoreboard/export';
 import type { ActionKind, ScoreboardLane } from '@/types/tenant';
+import { captureEvent } from '@/lib/analytics/posthog';
 
 const ACT_KINDS = new Set<ActionKind>([
   'deeplink_opened',
@@ -108,6 +109,12 @@ export async function POST(req: NextRequest) {
 
     const inrActedOn = kind === 'snooze' ? 0 : (inventory.inrAtRisk ?? 0);
     const now = new Date();
+    const priorActs = kind === 'snooze'
+      ? 1
+      : await db.collection('action_events').countDocuments({
+          orgId: ctx.orgId,
+          kind: { $in: ['deeplink_opened', 'export_csv', 'export_whatsapp'] },
+        });
     const result = await db.collection('action_events').insertOne({
       orgId: ctx.orgId,
       shopDomain: inventory.shopDomain,
@@ -128,6 +135,25 @@ export async function POST(req: NextRequest) {
       actorUserId: ctx.userId,
       createdAt: now,
     });
+
+    const analyticsEvent =
+      kind === 'snooze' ? 'act_snoozed' :
+      kind === 'deeplink_opened' ? 'act_deeplink_clicked' : 'act_export_fired';
+    await captureEvent(analyticsEvent, ctx.orgId, {
+      inventoryId: String(inventory._id),
+      shopifyVariantId: inventory.shopifyVariantId,
+      lane: inventory.lane,
+      inrAtRisk: inventory.inrAtRisk ?? null,
+      inrActedOn,
+      kind,
+      exportScope: body.exportScope ?? 'row',
+    });
+    if (priorActs === 0 && connection?.installedAt) {
+      const hoursToAct = Math.max(0, (now.getTime() - new Date(connection.installedAt).getTime()) / 3_600_000);
+      if (hoursToAct <= 7 * 24) {
+        await captureEvent('connect_to_act_within_7d', ctx.orgId, { hoursToAct, inrActedOn });
+      }
+    }
 
     if (kind === 'snooze') {
       const days = Number.isFinite(body.snoozeDays)

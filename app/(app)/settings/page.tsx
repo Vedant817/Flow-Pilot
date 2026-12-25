@@ -8,6 +8,37 @@ interface ScoreboardPeek {
   totals: { missingCostCount: number };
 }
 
+function BillingButton({ action, label }: { action: 'checkout' | 'portal'; label: string }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const go = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const response = await fetch(`/api/billing/${action}`, { method: 'POST' });
+      const body = (await response.json().catch(() => ({}))) as { url?: string; error?: string };
+      if (!response.ok || !body.url) throw new Error(body.error || 'Billing could not be opened.');
+      window.location.href = body.url;
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Billing could not be opened.');
+      setBusy(false);
+    }
+  };
+  return (
+    <span>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => void go()}
+        className="border border-[#EC4699] px-4 py-2 font-data text-[11px] font-semibold uppercase tracking-wider text-[#EC4699] disabled:opacity-50"
+      >
+        {label}
+      </button>
+      {error && <span className="ml-3 text-sm text-rose-300">{error}</span>}
+    </span>
+  );
+}
+
 export default function SettingsPage() {
   const [plan, setPlan] = useState<'free' | 'pro' | null>(null);
   const [missingCost, setMissingCost] = useState<number | null>(null);
@@ -61,8 +92,12 @@ export default function SettingsPage() {
         <p className="mt-2 font-data text-sm text-[#C6CBD6]">
           {plan === null ? 'Checking…' : plan === 'pro' ? 'Pro — Act unlocked (Shopify deep link and CSV/WhatsApp export).' : 'Free — scoreboard up to 10 rows, no Act fields. Cost upload stays free.'}
         </p>
-        {plan === 'free' && <p className="mt-2 text-sm text-[#8A92A3]">Pro is ₹5,000–10,000/month. Billing checkout is not enabled in this build yet.</p>}
-        <p className="mt-3">
+        {plan === 'free' && <p className="mt-2 text-sm text-[#8A92A3]">Pro is ₹5,000–10,000/month and unlocks Act.</p>}
+        <div className="mt-4 flex flex-wrap gap-3">
+          <BillingButton action="checkout" label="Upgrade to Pro" />
+          <BillingButton action="portal" label="Manage billing" />
+        </div>
+        <p className="mt-4">
           <Link href="/connect" className="font-data text-[11px] uppercase tracking-wider text-[#EC4699]">Manage Shopify connection →</Link>
         </p>
       </section>

@@ -8,6 +8,7 @@ import { buildReasonLine } from '@/lib/scoreboard/reason';
 import { decodeCursor, encodeCursor } from '@/lib/scoreboard/pagination';
 import { buildAdminProductUrl } from '@/lib/shopify/deep-links';
 import type { ScoreboardLane, SyncHealth } from '@/types/tenant';
+import { captureEvent } from '@/lib/analytics/posthog';
 
 const VALID_LANES = new Set(['A_PROTECT', 'C_KILL', 'B_WATCH', 'ALL']);
 
@@ -159,6 +160,12 @@ export async function GET(req: NextRequest) {
       hasMore && last
         ? encodeCursor({ rankScore: last.rankScore, id: String(last._id) })
         : null;
+
+    await captureEvent('scoreboard_viewed', ctx.orgId, {
+      recommendationsActive,
+      lane: requestedLane,
+      plan: isPro ? 'pro' : 'free',
+    }).catch(() => undefined);
 
     return NextResponse.json({
       plan: isPro ? 'pro' : 'free',

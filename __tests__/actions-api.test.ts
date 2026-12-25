@@ -76,6 +76,7 @@ function setupDb({
       }
       if (name === 'action_events') {
         return {
+          countDocuments: async () => 0,
           insertOne: async (doc: any) => {
             inserted.push(doc);
             return { insertedId: new ObjectId('507f1f77bcf86cd799439099') };

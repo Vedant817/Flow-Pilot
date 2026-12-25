@@ -8,6 +8,7 @@ import {
   SHOPIFY_OAUTH_COOKIE, ShopifyCryptoError, verifyShopifyOAuthQueryHmac, verifyShopifyOAuthState,
 } from '@/lib/shopify/crypto';
 import { exchangeOfflineToken, normalizeShopDomain, type ShopifyHttp } from '@/lib/shopify/oauth';
+import { captureEvent } from '@/lib/analytics/posthog';
 
 function finish(status: 'ok' | 'error', appUrl: string) {
   const target = new URL('/connect', appUrl);
@@ -83,6 +84,7 @@ export async function GET(req: NextRequest) {
       shopDomain: shop,
       type: 'shopify/bootstrap-sync',
     });
+    await captureEvent('shop_connected', auth.orgId, { shopDomain: shop });
     return finish('ok', appUrl);
   } catch (error) {
     if (error instanceof AuthorizationError) {
