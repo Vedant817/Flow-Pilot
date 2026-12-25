@@ -354,32 +354,9 @@ describe('Utility Functions', () => {
   });
 });
 
-// Integration tests (these would require a test database)
-describe('Integration Tests', () => {
-  // These tests would require setting up a test database
-  // and running the actual API endpoints
-
-  it.skip('should create and retrieve feedback end-to-end', async () => {
-    // This would test the actual API endpoints
-    // Requires test database setup
-  });
-
-  it.skip('should create and retrieve errors end-to-end', async () => {
-    // This would test the actual API endpoints
-    // Requires test database setup
-  });
-});
-
-// Performance tests
-describe('Performance Tests', () => {
-  it.skip('should handle large number of feedback entries', async () => {
-    // Test with large datasets
-  });
-
-  it.skip('should handle concurrent error logging', async () => {
-    // Test concurrent requests
-  });
-});
+// Integration/performance acceptance coverage lives in
+// __tests__/integration-acceptance.test.ts (P1 #18): the former skipped
+// placeholders now run against the real feedback/errors route handlers.
 
 // Example usage tests
 describe('Example Usage', () => {

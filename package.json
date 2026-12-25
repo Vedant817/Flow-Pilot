@@ -18,7 +18,9 @@
     "data:migrate-workspace": "tsx scripts/migrate-workspace.ts",
     "backup:create": "tsx scripts/backup.ts",
     "backup:prune": "tsx scripts/backup.ts --prune-only",
-    "backup:restore-drill": "tsx scripts/restore-drill.ts"
+    "backup:restore-drill": "tsx scripts/restore-drill.ts",
+    "load:certification": "tsx scripts/load-certification.ts",
+    "browser:certification": "tsx scripts/browser-certification.ts"
   },
   "dependencies": {
     "@ariakit/react": "^0.4.15",
@@ -62,6 +64,7 @@
     "exceljs": "^4.4.0",
     "jest": "^29.7.0",
     "jest-environment-jsdom": "^29.7.0",
+    "playwright-core": "^1.66.1",
     "postcss": "^8",
     "tailwindcss": "^3.4.1",
     "tsx": "^4.23.12",

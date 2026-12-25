@@ -576,6 +576,42 @@ Code passing unit tests/build/CI is not live-service or production certification
   - Replace four skipped integration placeholders with real acceptance tests.
   - **Acceptance:** documented repeatable commands, adversarial multi-tenant
     fixtures, controlled dependencies and no unsupported “load-certified” claims.
+  - **Slice landed:** deterministic load/fault harness in `lib/load/` with a
+    synthetic-only seed/store (`synthetic-*` tenants, `@example.test`
+    customers; production-like fixtures are rejected), a bounded-concurrency
+    runner with timeouts, and metric/budget evaluation (p50/p95/p99/max,
+    error/timeout rates, query volume, queue-depth start/max/end, RSS
+    change). `npm run load:certification` executes last-unit contention,
+    concurrent return+cancellation, coupon-issuance/outbox exactly-once
+    races, multi-tenant isolation, and deep keyset pagination over a large
+    catalog against the canonical command semantics, and `--url` mode
+    measures a running deployment’s liveness endpoint against the same
+    budgets. The four skipped integration placeholders in `api-routes` were
+    replaced with real route-handler acceptance tests
+    (`integration-acceptance.test.ts`: feedback/errors end-to-end, 120
+    concurrent feedback writes with bounded cursor reads, 100 concurrent
+    error logs). Browser coverage: a Playwright-core script
+    (`scripts/browser-certification.ts`, system Chrome, no browser download)
+    certifies the public surfaces at desktop and 390px mobile widths —
+    landing load, Tab focus reachability, horizontal overflow, mobile
+    sign-in navigation, tracking error state + focusable exit, sign-in form
+    controls, and `/api/health/live` — while authenticated dialog keyboard
+    flow (Escape/focus restore), uncertain-retry idempotency, permissions,
+    and load-more pagination remain covered by the jsdom suites
+    (AppShell accessibility, stock-ledger retry, product-page errors, and a
+    new ConfirmDialog/tracking certification suite). Commands, budgets, and
+    claim boundaries are documented in `docs/load-certification.md`; reports
+    carry an explicit `claimBoundary` so synthetic/liveness runs are never
+    presented as production load certification. Verified by `tsc --noEmit`
+    clean, eslint clean on the new files, synthetic certification exit 0,
+    HTTP mode against a locally built server (200 requests, p95 ≈ 100ms, 0%
+    errors), the real-browser script passing all 10 checks, and jest
+    (load harness + integration acceptance + api-routes + accessibility/
+    stock/product suites — 47 tests). Remaining: authenticated staging load
+    runs and signed-in real-browser passes (UNVERIFIED — no staging
+    credentials or disposable Mongo in this environment); the synthetic
+    store models canonical semantics in-process rather than measuring the
+    production Mongo path.
 
 ### 19. ERP/WMS/accounting adapter framework
 
