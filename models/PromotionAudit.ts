@@ -5,6 +5,7 @@ export type AuditAction =
   | 'update'
   | 'submit_for_approval'
   | 'approve'
+  | 'reject'
   | 'activate'
   | 'pause'
   | 'expire'
@@ -39,7 +40,7 @@ const PromotionAuditSchema = new Schema<IPromotionAudit>(
     actorEmail: { type: String, required: true },
     action: {
       type: String,
-      enum: ['create', 'update', 'submit_for_approval', 'approve', 'activate', 'pause', 'expire', 'archive', 'issue_batch', 'revoke', 'redeem', 'validate', 'backfill'],
+      enum: ['create', 'update', 'submit_for_approval', 'approve', 'reject', 'activate', 'pause', 'expire', 'archive', 'issue_batch', 'revoke', 'redeem', 'validate', 'backfill'],
       required: true,
     },
     before: { type: Schema.Types.Mixed },

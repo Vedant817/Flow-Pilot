@@ -27,6 +27,7 @@ const NAV_GROUPS: { group: string; items: NavItem[] }[] = [
       { label: "Today's board", href: '/today', icon: <CalendarClock size={17} /> },
       { label: 'Connect', href: '/connect', icon: <PlugZap size={17} /> },
       { label: 'Settings', href: '/settings', icon: <Settings size={17} /> },
+      { label: 'Get started', href: '/onboarding', icon: <Rocket size={17} /> },
     ],
   },
   {
@@ -65,6 +66,7 @@ const NAV_GROUPS: { group: string; items: NavItem[] }[] = [
   {
     group: 'Trust & Voice',
     items: [
+      { label: 'Exceptions', href: '/exceptions', icon: <AlertTriangle size={17} /> },
       { label: 'Errors', href: '/errors', icon: <AlertTriangle size={17} /> },
       { label: 'Feedback', href: '/feedback', icon: <MessageSquare size={17} /> },
     ],

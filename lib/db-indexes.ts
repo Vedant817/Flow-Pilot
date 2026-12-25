@@ -132,6 +132,8 @@ export async function ensureQueryIndexes(db: Db): Promise<void> {
     db.collection('shipment_tracking_events').createIndex({ orgId: 1, shipmentId: 1, at: -1 }),
     db.collection('notification_jobs').createIndex({ orgId: 1, status: 1, createdAt: 1 }),
     db.collection('tracking_link_rotations').createIndex({ orgId: 1, requestKey: 1 }, { unique: true }),
+    db.collection('exceptions').createIndex({ orgId: 1, dedupeKey: 1 }, { unique: true }),
+    db.collection('exceptions').createIndex({ orgId: 1, queue: 1, status: 1, ageBaseAt: 1 }),
   ];
 
   const results = await Promise.allSettled(ops);

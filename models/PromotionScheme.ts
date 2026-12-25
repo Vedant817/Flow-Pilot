@@ -73,6 +73,9 @@ export interface IPromotionScheme extends Document {
   updatedBy?: string;
   approvedBy?: string;
   approvedAt?: Date;
+  rejectedBy?: string;
+  rejectedAt?: Date;
+  rejectionReason?: string;
   deactivatedAt?: Date;
   deactivationReason?: string;
   createdAt: Date;
@@ -157,6 +160,9 @@ const PromotionSchemeSchema = new Schema<IPromotionScheme>(
     updatedBy: { type: String },
     approvedBy: { type: String },
     approvedAt: { type: Date },
+    rejectedBy: { type: String },
+    rejectedAt: { type: Date },
+    rejectionReason: { type: String, maxlength: 500 },
     deactivatedAt: { type: Date },
     deactivationReason: { type: String },
   },

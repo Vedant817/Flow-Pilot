@@ -106,6 +106,9 @@ export type CapabilityId =
   | 'tenant.feedback.read'
   | 'tenant.errors.read'
   | 'tenant.errors.write'
+  | 'tenant.exceptions.read'
+  | 'tenant.exceptions.write'
+  | 'tenant.onboarding.read'
   | 'tenant.intelligence.read'
   | 'tenant.network.read'
   | 'tenant.reference.read'
@@ -275,6 +278,18 @@ export const CAPABILITIES: Readonly<Record<CapabilityId, CapabilityDefinition>> 
   'tenant.errors.read': {
     access: 'tenant',
     description: 'Read operational exceptions in the active workspace.',
+  },
+  'tenant.exceptions.read': {
+    access: 'tenant',
+    description: 'Read role-scoped exception queues (contents further filtered by role).',
+  },
+  'tenant.exceptions.write': {
+    access: 'tenant',
+    description: 'Acknowledge, resolve or dismiss exceptions in queues the role owns.',
+  },
+  'tenant.onboarding.read': {
+    access: 'tenant',
+    description: 'Read workspace onboarding completeness.',
   },
   'tenant.errors.write': {
     access: 'tenant',

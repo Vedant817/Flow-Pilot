@@ -289,6 +289,19 @@ Code passing unit tests/build/CI is not live-service or production certification
   - Approval controls need reject/request-changes reasons and two-person policy.
   - **Acceptance:** each role sees only permitted data/actions; outages are not
     rendered as empty warehouses or successful zero metrics.
+  - **Slice landed:** role-scoped exception queues (`lib/exceptions/queue.ts`)
+    deriving shortages, pending approvals, late deliveries, missing-SKU
+    evidence, unpriced SKUs, stalled issuance jobs, exhausted outbox events and
+    integration errors into warehouse/inventory/finance/admin queues with
+    owner, age, severity, source link, next action and resolution history;
+    cleared sources auto-resolve only when their bounded scan completed;
+    acknowledge/resolve/dismiss enforce queue ownership and a resolution note.
+    Onboarding status derives every step from real workspace counts (errors
+    surface, never fake zeros), the setup page explains demo-vs-real data and
+    the capability matrix with Clerk workspace/member switching, and scheme
+    rejection now requires a reason under the same two-person rule as approval.
+    Verified by `exceptions` + `scheme-reject` suites. Remaining: live
+    wrong-role browser matrix.
 
 ## P1 — Analytics and AI correctness
 
