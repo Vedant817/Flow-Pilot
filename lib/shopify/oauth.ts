@@ -132,3 +132,59 @@ export async function exchangeOfflineToken(
     refreshTokenExpiresIn,
   };
 }
+
+export interface RefreshedOfflineToken {
+  accessToken: string;
+  refreshToken?: string;
+  expiresIn?: number;
+  refreshTokenExpiresIn?: number;
+}
+
+/**
+ * Exchange a refresh token for a new access token (expiring offline tokens).
+ * Shopify rotates the refresh token on each refresh; the caller must persist
+ * any returned replacement refresh token before using the access token.
+ */
+export async function refreshOfflineToken(
+  http: ShopifyHttp,
+  config: ShopifyConfig,
+  shopDomain: string,
+  refreshToken: string,
+): Promise<RefreshedOfflineToken | null> {
+  const shop = normalizeShopDomain(shopDomain);
+  if (!shop || !refreshToken || refreshToken.length > 512) return null;
+  const tokenResponse = await http(`https://${shop}/admin/oauth/access_token`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Accept: 'application/json',
+    },
+    body: new URLSearchParams({
+      grant_type: 'refresh_token',
+      refresh_token: refreshToken,
+      client_id: config.apiKey,
+      client_secret: config.apiSecret,
+    }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!tokenResponse.ok) return null;
+  const tokenBody = await tokenResponse.json() as {
+    access_token?: unknown;
+    scope?: unknown;
+    refresh_token?: unknown;
+    expires_in?: unknown;
+    refresh_token_expires_in?: unknown;
+  };
+  if (typeof tokenBody.access_token !== 'string' || !tokenBody.access_token) return null;
+  if (typeof tokenBody.scope === 'string' && tokenBody.scope && !scopesArePhase0(tokenBody.scope)) {
+    return null;
+  }
+  return {
+    accessToken: tokenBody.access_token,
+    refreshToken: typeof tokenBody.refresh_token === 'string' && tokenBody.refresh_token
+      ? tokenBody.refresh_token
+      : undefined,
+    expiresIn: positiveSeconds(tokenBody.expires_in),
+    refreshTokenExpiresIn: positiveSeconds(tokenBody.refresh_token_expires_in),
+  };
+}

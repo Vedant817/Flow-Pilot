@@ -3,8 +3,13 @@ jest.unmock('mongodb');
 import { bootstrapShopifySync, type SyncDb } from '../lib/shopify/sync';
 import { drainShopifyJobs } from '../lib/shopify/jobs';
 import { recomputeScoreboard } from '../lib/scoreboard/recompute';
-import { encryptAccessToken, serializeAccessToken } from '../lib/shopify/crypto';
-import type { ShopifyHttp } from '../lib/shopify/oauth';
+import {
+  decryptAccessToken,
+  encryptAccessToken,
+  serializeAccessToken,
+  type EncryptedAccessToken,
+} from '../lib/shopify/crypto';
+import { refreshOfflineToken, type ShopifyHttp } from '../lib/shopify/oauth';
 
 type Doc = Record<string, any>;
 
@@ -100,6 +105,9 @@ function makeDb(collections: Record<string, FakeCollection>): SyncDb {
 
 const KEY = Buffer.alloc(32, 7).toString('base64');
 process.env.TOKEN_ENCRYPTION_KEY = KEY;
+process.env.SHOPIFY_API_KEY = 'test-api-key';
+process.env.SHOPIFY_API_SECRET = 'test-api-secret';
+process.env.NEXT_PUBLIC_APP_URL = 'http://localhost:3000';
 
 function connectionDoc() {
   return {
@@ -119,7 +127,26 @@ const daysAgo = (n: number) => new Date(NOW.getTime() - n * 86_400_000).toISOStr
 
 function fakeHttp() {
   const calls: string[] = [];
-  const http: ShopifyHttp = async (_url, init) => {
+  const usedTokens: Array<string | undefined> = [];
+  const http: ShopifyHttp = async (url, init) => {
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    usedTokens.push(headers['x-shopify-access-token']);
+    if (String(url).includes('/admin/oauth/access_token')) {
+      const params = new URLSearchParams(String(init?.body ?? ''));
+      if (params.get('grant_type') !== 'refresh_token' || params.get('refresh_token') !== 'refresh_old') {
+        return { ok: false, status: 400, json: async () => ({ error: 'invalid_grant' }) } as never;
+      }
+      return {
+        ok: true, status: 200,
+        json: async () => ({
+          access_token: 'shpat_new',
+          refresh_token: 'refresh_new',
+          expires_in: 3600,
+          refresh_token_expires_in: 86_400,
+          scope: 'read_products,read_inventory,read_orders,read_locations',
+        }),
+      } as never;
+    }
     const body = JSON.parse(String(init?.body ?? '{}'));
     const query = String(body.query ?? '');
     calls.push(query.includes('orders(') ? 'orders' : query.includes('products(') ? 'products' : 'single');
@@ -153,7 +180,7 @@ function fakeHttp() {
       pageInfo: { hasNextPage: false, endCursor: null },
     } });
   };
-  return { http, calls };
+  return { http, calls, usedTokens };
 }
 
 test('bootstrap sync upserts inventory/orders, marks health and recomputes', async () => {
@@ -246,4 +273,66 @@ test('job drain processes pending recompute requests from cost uploads', async (
   expect(result.recomputed).toBe(1);
   expect(collections.scoreboard_recompute_requests.docs[0].status).toBe('done');
   expect(collections.flowpoint_inventory.docs[0].metricsComputedAt).toBeInstanceOf(Date);
+});
+
+test('expired access token is refreshed and rotated before GraphQL sync', async () => {
+  const connection = {
+    ...connectionDoc(),
+    accessTokenExpiresAt: new Date(NOW.getTime() - 1000),
+    refreshTokenEnc: serializeAccessToken(
+      encryptAccessToken('refresh_old', 'org_a', 'acme.myshopify.com', KEY, 'refresh'),
+    ),
+    refreshTokenExpiresAt: new Date(NOW.getTime() + 86_400_000),
+  };
+  const collections: Record<string, FakeCollection> = {
+    shop_connections: new FakeCollection([connection]),
+  };
+  const db = makeDb(collections);
+  const { http, usedTokens } = fakeHttp();
+
+  await bootstrapShopifySync(db, {
+    orgId: 'org_a', shopDomain: 'acme.myshopify.com', http, now: NOW,
+  });
+
+  const graphqlTokens = usedTokens.filter(Boolean);
+  expect(graphqlTokens.length).toBeGreaterThan(0);
+  expect(new Set(graphqlTokens)).toEqual(new Set(['shpat_new']));
+
+  const stored = collections.shop_connections.docs[0];
+  const access = JSON.parse(stored.accessTokenEnc) as EncryptedAccessToken;
+  const refresh = JSON.parse(stored.refreshTokenEnc) as EncryptedAccessToken;
+  expect(decryptAccessToken(access, 'org_a', 'acme.myshopify.com', KEY, 'access')).toBe('shpat_new');
+  expect(decryptAccessToken(refresh, 'org_a', 'acme.myshopify.com', KEY, 'refresh')).toBe('refresh_new');
+  expect(new Date(stored.accessTokenExpiresAt).getTime()).toBe(NOW.getTime() + 3600 * 1000);
+});
+
+test('expired access token without a refresh token fails closed', async () => {
+  const connection = {
+    ...connectionDoc(),
+    accessTokenExpiresAt: new Date(NOW.getTime() - 1000),
+  };
+  const collections: Record<string, FakeCollection> = {
+    shop_connections: new FakeCollection([connection]),
+  };
+  const db = makeDb(collections);
+  const { http } = fakeHttp();
+  await expect(bootstrapShopifySync(db, {
+    orgId: 'org_a', shopDomain: 'acme.myshopify.com', http, now: NOW,
+  })).rejects.toThrow('no refresh token is stored');
+});
+
+test('refreshOfflineToken parses rotation and rejects HTTP failures', async () => {
+  const config = {
+    apiKey: 'test-api-key',
+    apiSecret: 'test-api-secret',
+    apiVersion: '2026-07',
+    scopes: ['read_products', 'read_inventory', 'read_orders', 'read_locations'],
+    redirectUri: 'http://localhost:3000/api/shopify/callback',
+    appUrl: 'http://localhost:3000',
+  } as never;
+  const { http } = fakeHttp();
+  await expect(refreshOfflineToken(http, config, 'acme.myshopify.com', 'refresh_old'))
+    .resolves.toMatchObject({ accessToken: 'shpat_new', refreshToken: 'refresh_new', expiresIn: 3600 });
+  await expect(refreshOfflineToken(http, config, 'acme.myshopify.com', 'wrong'))
+    .resolves.toBeNull();
 });

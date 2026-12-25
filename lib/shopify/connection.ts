@@ -95,6 +95,49 @@ export async function upsertShopConnection(
   return 'saved';
 }
 
+/**
+ * Persist a rotated token pair after a successful refresh. A replacement
+ * refresh token is stored only when Shopify returned one.
+ */
+export async function persistRefreshedTokens(
+  db: ShopifyDb,
+  input: {
+    orgId: string;
+    shopDomain: string;
+    accessToken: string;
+    refreshToken?: string;
+    expiresIn?: number;
+    refreshTokenExpiresIn?: number;
+    encryptionKey: string;
+    now?: Date;
+  },
+): Promise<void> {
+  const shopDomain = normalizeShopDomain(input.shopDomain);
+  if (!shopDomain) throw new Error('Invalid shop domain for token persistence');
+  const now = input.now ?? new Date();
+  const set: Record<string, unknown> = {
+    accessTokenEnc: serializeAccessToken(encryptAccessToken(
+      input.accessToken, input.orgId, shopDomain, input.encryptionKey, 'access',
+    )),
+    accessTokenExpiresAt: input.expiresIn
+      ? new Date(now.getTime() + input.expiresIn * 1000)
+      : new Date(now.getTime() + 24 * 3_600_000),
+    updatedAt: now,
+  };
+  if (input.refreshToken) {
+    set.refreshTokenEnc = serializeAccessToken(encryptAccessToken(
+      input.refreshToken, input.orgId, shopDomain, input.encryptionKey, 'refresh',
+    ));
+  }
+  if (input.refreshTokenExpiresIn) {
+    set.refreshTokenExpiresAt = new Date(now.getTime() + input.refreshTokenExpiresIn * 1000);
+  }
+  await db.collection('shop_connections').updateOne(
+    { shopDomain, orgId: input.orgId },
+    { $set: set },
+  );
+}
+
 export async function enqueueShopifyJob(
   db: ShopifyDb,
   job: {

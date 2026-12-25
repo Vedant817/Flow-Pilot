@@ -2,7 +2,9 @@ import {
   decryptAccessToken,
   type EncryptedAccessToken,
 } from '@/lib/shopify/crypto';
-import { shopifyEncryptionKey } from '@/lib/shopify/config';
+import { readShopifyConfig, shopifyEncryptionKey } from '@/lib/shopify/config';
+import { persistRefreshedTokens } from '@/lib/shopify/connection';
+import { refreshOfflineToken } from '@/lib/shopify/oauth';
 import {
   fetchAllOrders,
   fetchAllProducts,
@@ -56,10 +58,14 @@ function parseStoredToken(value: unknown): EncryptedAccessToken | null {
   }
 }
 
+const REFRESH_SKEW_MS = 60_000;
+
 async function loadAccessToken(
   db: SyncDb,
   orgId: string,
   shopDomain: string,
+  http: ShopifyHttp,
+  now: Date,
 ): Promise<string> {
   const connection = await db.collection('shop_connections').findOne({
     orgId,
@@ -72,7 +78,36 @@ async function loadAccessToken(
   }
   const key = shopifyEncryptionKey();
   if (!key) throw new Error('Shopify token encryption key is not configured');
-  return decryptAccessToken(stored, orgId, shopDomain, key, 'access');
+  const accessToken = decryptAccessToken(stored, orgId, shopDomain, key, 'access');
+
+  const expiresAt = connection.accessTokenExpiresAt
+    ? new Date(connection.accessTokenExpiresAt)
+    : null;
+  if (!expiresAt || Number.isNaN(expiresAt.getTime()) || expiresAt.getTime() - now.getTime() > REFRESH_SKEW_MS) {
+    return accessToken;
+  }
+
+  const storedRefresh = parseStoredToken(connection.refreshTokenEnc);
+  if (!storedRefresh) {
+    throw new Error('Shopify access token expired and no refresh token is stored');
+  }
+  const refreshToken = decryptAccessToken(storedRefresh, orgId, shopDomain, key, 'refresh');
+  const config = readShopifyConfig();
+  const refreshed = await refreshOfflineToken(http, config, shopDomain, refreshToken);
+  if (!refreshed) {
+    throw new Error('Shopify token refresh failed');
+  }
+  await persistRefreshedTokens(db as never, {
+    orgId,
+    shopDomain,
+    accessToken: refreshed.accessToken,
+    refreshToken: refreshed.refreshToken,
+    expiresIn: refreshed.expiresIn,
+    refreshTokenExpiresIn: refreshed.refreshTokenExpiresIn,
+    encryptionKey: key,
+    now,
+  });
+  return refreshed.accessToken;
 }
 
 async function upsertProduct(
@@ -199,7 +234,7 @@ export async function bootstrapShopifySync(
   input: { orgId: string; shopDomain: string; http: ShopifyHttp; now?: Date; orderWindowDays?: number },
 ): Promise<SyncResult> {
   const now = input.now ?? new Date();
-  const token = await loadAccessToken(db, input.orgId, input.shopDomain);
+  const token = await loadAccessToken(db, input.orgId, input.shopDomain, input.http, now);
 
   const products = await fetchAllProducts(input.http, input.shopDomain, token);
   let variants = 0;
@@ -224,7 +259,7 @@ export async function syncShopifyProduct(
   input: { orgId: string; shopDomain: string; http: ShopifyHttp; productId: string; now?: Date },
 ): Promise<boolean> {
   const now = input.now ?? new Date();
-  const token = await loadAccessToken(db, input.orgId, input.shopDomain);
+  const token = await loadAccessToken(db, input.orgId, input.shopDomain, input.http, now);
   const product = await fetchProductById(input.http, input.shopDomain, token, input.productId);
   if (!product) {
     await db.collection('flowpoint_inventory').deleteOne({
@@ -253,7 +288,7 @@ export async function syncShopifyOrder(
   input: { orgId: string; shopDomain: string; http: ShopifyHttp; orderId: string; now?: Date },
 ): Promise<boolean> {
   const now = input.now ?? new Date();
-  const token = await loadAccessToken(db, input.orgId, input.shopDomain);
+  const token = await loadAccessToken(db, input.orgId, input.shopDomain, input.http, now);
   const order = await fetchOrderById(input.http, input.shopDomain, token, input.orderId);
   if (!order) return false;
   await upsertOrder(db, input.orgId, input.shopDomain, order, now);
