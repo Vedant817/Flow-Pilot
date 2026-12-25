@@ -8,6 +8,7 @@ import {
   ShoppingBag, Package, BarChart2, Bot, MessageSquare, AlertTriangle,
   TrendingUp, Skull, IndianRupee, Search,
   ChevronLeft, Zap, CircleDot, Network, Ticket, Menu, X, Rocket, Mail, Bell,
+  CalendarClock, PlugZap, Settings,
 } from 'lucide-react';
 
 const ACCENT = '#EC4699';
@@ -20,6 +21,14 @@ interface NavItem {
 }
 
 const NAV_GROUPS: { group: string; items: NavItem[] }[] = [
+  {
+    group: 'Flow Point',
+    items: [
+      { label: "Today's board", href: '/today', icon: <CalendarClock size={17} /> },
+      { label: 'Connect', href: '/connect', icon: <PlugZap size={17} /> },
+      { label: 'Settings', href: '/settings', icon: <Settings size={17} /> },
+    ],
+  },
   {
     group: 'Operations',
     items: [
