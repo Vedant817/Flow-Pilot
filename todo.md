@@ -426,6 +426,17 @@ Code passing unit tests/build/CI is not live-service or production certification
     and versioned index migration. Global curated knowledge stays separate.
   - **Acceptance:** exact lexical and semantic matches both survive fusion, older
     sources are found, and authorization/expiry hold in both retrieval paths.
+  - **Slice landed:** both tiers always run and fuse via reciprocal-rank
+    fusion (previously lexical ran only when vector returned nothing); the
+    lexical tier prefers an indexed `$text` search (`hybrid_text`, provisioned
+    in bootstrap alongside `vec_idx_v3`, verifiable at
+    `GET /api/admin/ai/index`) and falls back to a token-matched window over
+    all ages — the newest-500 age bias is gone, with the 2000-candidate cap
+    reported as `lexicalTruncated` in retrieval metadata instead of silently
+    dropping sources. Authorization/expiry filters apply in both tiers;
+    tier failures degrade independently by name-only logging. Verified by
+    `hybrid-retrieval` + `retrieval-scope` suites. Remaining: live Atlas
+    index verification on a real cluster.
 
 ## P1 — Production operations and integrations
 

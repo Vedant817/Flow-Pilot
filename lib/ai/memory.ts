@@ -59,10 +59,46 @@ async function getCollection() {
   return conn.connection.db!.collection<MemoryDoc>('semantic_memory');
 }
 
+/** Verify provisioned retrieval indexes (Atlas vector + lexical text). */
+export async function verifyRetrievalIndexes(): Promise<{
+  vectorIndex: string;
+  vectorIndexPresent: boolean;
+  textIndex: string;
+  textIndexPresent: boolean;
+}> {
+  const col = await getCollection();
+  let vectorIndexPresent = false;
+  try {
+    const indexes = col.listSearchIndexes();
+    for await (const idx of indexes) {
+      if (idx.name === 'vec_idx_v3') vectorIndexPresent = true;
+    }
+  } catch {
+    vectorIndexPresent = false;
+  }
+  let textIndexPresent = false;
+  try {
+    const names = await col.listIndexes().toArray();
+    textIndexPresent = names.some((idx: any) => idx.name === 'hybrid_text');
+  } catch {
+    textIndexPresent = false;
+  }
+  return { vectorIndex: 'vec_idx_v3', vectorIndexPresent, textIndex: 'hybrid_text', textIndexPresent };
+}
+
 /** Attempts to provision an Atlas Vector Search index; silently no-ops on non-Atlas MongoDB. */
 async function ensureVectorIndex(): Promise<void> {
   if (boot.vectorIndexChecked) return;
   boot.vectorIndexChecked = true;
+  try {
+    const col = await getCollection();
+    await col.createIndex(
+      { title: 'text', text: 'text' },
+      { name: 'hybrid_text', default_language: 'none' },
+    ).catch(() => undefined);
+  } catch {
+    // Lexical regex-window fallback handles retrieval without the text index.
+  }
   try {
     const col = await getCollection();
     const indexes = col.listSearchIndexes();
