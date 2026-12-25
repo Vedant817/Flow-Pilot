@@ -34,6 +34,7 @@ const NAV_GROUPS: { group: string; items: NavItem[] }[] = [
     group: 'Intelligence',
     items: [
       { label: 'Analytics', href: '/analytics', icon: <BarChart2 size={17} /> },
+      { label: 'Show me', href: '/show-me', icon: <BarChart2 size={17} /> },
       { label: 'Copilot', href: '/chatbot', icon: <Bot size={17} />, badge: 'AI' },
       { label: 'Forecasting', href: '/inventory/forecasting', icon: <TrendingUp size={17} /> },
     ],

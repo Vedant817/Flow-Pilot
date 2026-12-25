@@ -44,6 +44,14 @@ interface Message {
   generationMode?: string;
 }
 
+const PICTURE_FOR_INTENT: Record<string, string> = {
+  attention: '/show-me?question=orders_by_status&picture=pie&days=7',
+  top_products: '/show-me?question=top_products&picture=bars&days=30',
+  low_stock: '/show-me?question=running_low&picture=bars&number=both&days=30',
+  revenue_trend: '/show-me?question=orders_each_day&picture=line&number=booked&days=30',
+  orders_overview: '/show-me?question=orders_by_status&picture=pie&days=30',
+};
+
 const QUICK_ASKS = [
   'What needs attention today?',
   'Which products are trending?',
@@ -316,6 +324,11 @@ export default function CopilotPage() {
                         </p>
                       ))}
                     </div>
+                  )}
+                  {message.role === 'assistant' && message.intent && PICTURE_FOR_INTENT[message.intent] && (
+                    <a href={PICTURE_FOR_INTENT[message.intent]} className="mt-2 inline-block text-[11px] text-primary underline">
+                      See this as a picture
+                    </a>
                   )}
                   {message.sources && message.sources.length > 0 && (
                     <div className="mt-3 flex flex-wrap gap-1.5">

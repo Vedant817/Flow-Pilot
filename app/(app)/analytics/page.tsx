@@ -17,6 +17,7 @@ import {
     CheckCircle2
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { spreadsheet } from '@/lib/reports/plain'
 
 interface AnalyticsData {
     summary: {
@@ -118,16 +119,30 @@ const StatCard = memo(({
 ));
 StatCard.displayName = 'StatCard';
 
+function downloadSheet(filename: string, columns: string[], rows: string[][]) {
+    const blob = new Blob([spreadsheet(columns, rows)], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(url);
+}
+
 const SimpleChart = memo(({ 
     data, 
+    labels,
     title, 
     loading = false
 }: {
     data: number[];
+    labels: string[];
     title: string;
     loading?: boolean;
 }) => {
     const maxValue = Math.max(...data, 1);
+    const points = data.map((value, index) => ({ value, label: labels[index] ?? String(index + 1) }));
+    const hasValue = points.some((point) => point.value > 0);
     
     if (loading) {
         return (
@@ -142,21 +157,26 @@ const SimpleChart = memo(({
         );
     }
 
+    if (!hasValue) {
+        return <p className="text-sm text-slate-600">Nothing to draw for this period.</p>;
+    }
+
     return (
         <div>
             <h3 className="text-lg font-semibold text-slate-900 mb-4">{title}</h3>
-            <div className="flex items-end gap-1 h-40">
-                {data.map((value, index) => (
-                    <div
-                        key={index}
-                        className="flex-1 bg-gradient-to-t from-blue-500 to-blue-300 rounded-t transition-all duration-300 hover:from-blue-600 hover:to-blue-400"
-                        style={{
-                            height: `${(value / maxValue) * 100}%`,
-                            minHeight: '8px'
-                        }}
-                        title={`Value: ${value}`}
-                    />
-                ))}
+            <div className="overflow-x-auto">
+                <div className="flex items-end gap-1 h-44" style={{ minWidth: points.length > 16 ? points.length * 36 : undefined }}>
+                    {points.map((point) => (
+                        <div key={`${point.label}-${point.value}`} className="flex min-w-0 flex-1 flex-col items-center justify-end h-full">
+                            <div
+                                className="w-full bg-gradient-to-t from-blue-600 to-blue-300 rounded-t"
+                                style={{ height: point.value <= 0 ? '0px' : `${Math.max((point.value / maxValue) * 100, 6)}%` }}
+                                title={`${point.label}: ${point.value}`}
+                            />
+                            <span className="mt-1 w-full truncate text-center text-[10px] text-slate-600" title={point.label}>{point.label}</span>
+                        </div>
+                    ))}
+                </div>
             </div>
         </div>
     );
@@ -406,9 +426,15 @@ export default function AnalyticsPage() {
                                 <CardContent>
                                     <SimpleChart 
                                         data={data?.chartData.orderTrends.orders || []}
+                                        labels={data?.chartData.orderTrends.dates || []}
                                         title="Daily Orders"
                                         loading={loading}
                                     />
+                                    <button type="button" className="mt-3 text-sm font-medium text-blue-700" onClick={() => downloadSheet(
+                                        'daily-orders.csv',
+                                        ['Day', 'Orders'],
+                                        (data?.chartData.orderTrends.dates ?? []).map((day, index) => [day, String(data?.chartData.orderTrends.orders[index] ?? 0)]),
+                                    )}>Download Excel</button>
                                 </CardContent>
                             </Card>
 
@@ -422,9 +448,15 @@ export default function AnalyticsPage() {
                                 <CardContent>
                                     <SimpleChart 
                                         data={data?.chartData.productPerformance.sales || []}
+                                        labels={data?.chartData.productPerformance.categories || []}
                                         title="On-hand Stock by Category (units)"
                                         loading={loading}
                                     />
+                                    <button type="button" className="mt-3 text-sm font-medium text-blue-700" onClick={() => downloadSheet(
+                                        'stock-by-category.csv',
+                                        ['Category', 'Pieces on hand'],
+                                        (data?.chartData.productPerformance.categories ?? []).map((category, index) => [category, String(data?.chartData.productPerformance.sales[index] ?? 0)]),
+                                    )}>Download Excel</button>
                                 </CardContent>
                             </Card>
                         </div>
@@ -479,9 +511,15 @@ export default function AnalyticsPage() {
                             <CardContent>
                                 <SimpleChart 
                                     data={data?.chartData.orderTrends.revenue || []}
+                                    labels={data?.chartData.orderTrends.dates || []}
                                     title="Daily Net Booked Value (₹)"
                                     loading={loading}
                                 />
+                                <button type="button" className="mt-3 text-sm font-medium text-blue-700" onClick={() => downloadSheet(
+                                    'booked-value.csv',
+                                    ['Day', 'Booked value'],
+                                    (data?.chartData.orderTrends.dates ?? []).map((day, index) => [day, String(data?.chartData.orderTrends.revenue[index] ?? 0)]),
+                                )}>Download Excel</button>
                             </CardContent>
                         </Card>
                     </div>
