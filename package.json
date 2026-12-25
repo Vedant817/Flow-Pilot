@@ -20,7 +20,8 @@
     "backup:prune": "tsx scripts/backup.ts --prune-only",
     "backup:restore-drill": "tsx scripts/restore-drill.ts",
     "load:certification": "tsx scripts/load-certification.ts",
-    "browser:certification": "tsx scripts/browser-certification.ts"
+    "browser:certification": "tsx scripts/browser-certification.ts",
+    "indexes:apply": "tsx scripts/apply-indexes.ts"
   },
   "dependencies": {
     "@ariakit/react": "^0.4.15",

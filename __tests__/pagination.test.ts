@@ -125,6 +125,15 @@ describe('inventory list cursor flow', () => {
     expect(body.pagination.page).toBeUndefined();
   });
 
+  test('search uses indexed prefix ranges instead of substring regex', async () => {
+    mockFind();
+    await GET(new NextRequest('https://app.example/api/inventory?limit=2&q=Rice'));
+    const filter = (Inventory.find as jest.Mock).mock.calls[0][0] as Record<string, any>;
+    const fields = (filter.$or as Array<Record<string, unknown>>).map((clause) => Object.keys(clause)[0]);
+    expect(fields).toEqual(['nameKey', 'categoryKey', 'warehouseKey']);
+    expect(JSON.stringify(filter)).not.toContain('$regex');
+  });
+
   test('cursor from another filter is rejected with 400', async () => {
     mockFind();
     const first = await (await GET(new NextRequest('https://app.example/api/inventory?limit=2&category=Grocery'))).json();

@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
 import { ObjectId, type Document } from 'mongodb';
+import { phoneKey, searchKey } from '@/lib/search/prefix';
 import { parseBusinessDateTime } from '@/lib/orders/time';
 import {
   REBUILT_MIGRATION_COLLECTIONS,
@@ -353,4 +354,68 @@ export async function backfillCanonicalSkuIds(
     }
   }
   return { matched, exceptions };
+}
+
+/**
+ * Backfill normalized prefix-search keys on orders and inventory in _id
+ * batches. Idempotent: only fields whose stored value differs from the
+ * computed key are written. Run by the deployment script
+ * (`scripts/apply-indexes.ts`) after creating the search indexes.
+ */
+export async function backfillSearchKeys(
+  db: MigrationDb,
+  opts: { batchSize?: number } = {},
+): Promise<{
+  orders: { scanned: number; updated: number };
+  inventory: { scanned: number; updated: number };
+}> {
+  const batchSize = Math.max(50, Math.min(2000, Math.floor(opts.batchSize ?? 500) || 500));
+
+  async function backfillCollection(
+    name: string,
+    compute: (doc: Record<string, unknown>) => Record<string, unknown>,
+  ): Promise<{ scanned: number; updated: number }> {
+    let scanned = 0;
+    let updated = 0;
+    let lastId: unknown = null;
+    for (;;) {
+      const filter = lastId === null ? {} : { _id: { $gt: lastId } };
+      const docs = await db.collection(name).find(filter).sort({ _id: 1 }).limit(batchSize).toArray();
+      if (!docs.length) break;
+      for (const doc of docs) {
+        scanned += 1;
+        const changes = compute(doc);
+        if (Object.keys(changes).length) {
+          await db.collection(name).updateOne({ _id: doc._id }, { $set: changes });
+          updated += 1;
+        }
+      }
+      lastId = docs[docs.length - 1]._id;
+      if (docs.length < batchSize) break;
+    }
+    return { scanned, updated };
+  }
+
+  const orders = await backfillCollection('orders', (doc) => {
+    const changes: Record<string, unknown> = {};
+    const nameKey = searchKey(doc.name) || undefined;
+    if (nameKey !== undefined && doc.nameKey !== nameKey) changes.nameKey = nameKey;
+    const phone = phoneKey(doc.phone) || undefined;
+    if (phone !== undefined && doc.phoneKey !== phone) changes.phoneKey = phone;
+    if (!doc.emailNormalized && typeof doc.email === 'string' && doc.email) {
+      changes.emailNormalized = doc.email.toLowerCase().trim();
+    }
+    return changes;
+  });
+  const inventory = await backfillCollection('inventory', (doc) => {
+    const changes: Record<string, unknown> = {};
+    const nameKey = searchKey(doc.name) || undefined;
+    if (nameKey !== undefined && doc.nameKey !== nameKey) changes.nameKey = nameKey;
+    const categoryKey = searchKey(doc.category) || undefined;
+    if (categoryKey !== undefined && doc.categoryKey !== categoryKey) changes.categoryKey = categoryKey;
+    const warehouseKey = searchKey(doc.warehouse_location) || undefined;
+    if (warehouseKey !== undefined && doc.warehouseKey !== warehouseKey) changes.warehouseKey = warehouseKey;
+    return changes;
+  });
+  return { orders, inventory };
 }

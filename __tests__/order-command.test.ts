@@ -184,6 +184,16 @@ describe('orders list cursor pagination', () => {
     expect(chain.sort).toHaveBeenCalledWith({ date: -1, time: -1, _id: -1 });
   });
 
+  test('search uses indexed prefix ranges instead of substring regex', async () => {
+    mockList();
+    await GET(new NextRequest('https://app.example/api/orders?limit=2&q=Ash'));
+    const filter = (Order.find as jest.Mock).mock.calls[0][0] as Record<string, any>;
+    const fields = (filter.$or as Array<Record<string, unknown>>).map((clause) => Object.keys(clause)[0]);
+    expect(fields).toEqual(['nameKey', 'emailNormalized']);
+    expect(filter.$or[0]).toEqual({ nameKey: { $gte: 'ash', $lt: 'ash\uffff' } });
+    expect(JSON.stringify(filter)).not.toContain('$regex');
+  });
+
   test('a cursor issued for one search cannot be replayed under another', async () => {
     mockList();
     const first = await (await GET(new NextRequest('https://app.example/api/orders?limit=2&q=rice'))).json();

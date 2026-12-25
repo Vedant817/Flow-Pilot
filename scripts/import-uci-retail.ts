@@ -9,6 +9,7 @@ import type { AnyBulkWriteOperation } from 'mongodb';
 import ExcelJS from 'exceljs';
 import unzipper from 'unzipper';
 import { calculateDealerEnrichment, demoOrderStatus, roundMoney } from '@/lib/demo/network-metrics';
+import { searchKey } from '../lib/search/prefix';
 
 // ExcelJS 1.7 ships the streaming reader at runtime without matching types.
 interface ExcelRowLike {
@@ -429,8 +430,11 @@ async function main(): Promise<void> {
             _id: `${SOURCE_ID}:${dealer.customerId}`,
             sourceId: SOURCE_ID,
             dealerCode: `UCI-${dealer.customerId}`,
+            dealerCodeKey: searchKey(`UCI-${dealer.customerId}`),
             customerId: dealer.customerId,
+            customerIdKey: searchKey(dealer.customerId),
             name: dealer.customerId.startsWith('ANON-') ? `${dealer.country} Cash Accounts` : `Dealer ${dealer.customerId}`,
+            nameKey: searchKey(dealer.customerId.startsWith('ANON-') ? `${dealer.country} Cash Accounts` : `Dealer ${dealer.customerId}`),
             email: `dealer-${dealer.customerId.toLowerCase()}@demo.flowpilot.local`,
             country: dealer.country,
             territory: dealer.country,

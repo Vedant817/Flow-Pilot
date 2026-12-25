@@ -475,6 +475,22 @@ Code passing unit tests/build/CI is not live-service or production certification
     materialized read models and deployment-owned DDL/readiness separation
     remain; substring regex search semantics on orders/inventory/dealers
     still need the indexed-search replacement.
+  - **Completion slice:** substring regex search on orders, inventory, and
+    dealer network was replaced with indexed prefix ranges over normalized
+    keys (`nameKey`/`emailNormalized`/`phoneKey`, `categoryKey`/
+    `warehouseKey`, dealer `nameKey`/`dealerCodeKey`/`customerIdKey`) backed
+    by compound tenant indexes, maintained by model hooks and a batched
+    idempotent backfill. Index DDL is now deployment-owned:
+    `scripts/apply-indexes.ts` (`npm run indexes:apply`, admin credentials)
+    creates indexes, provisions retrieval indexes, backfills search keys,
+    and verifies the critical set; the runtime connector no longer creates
+    indexes unless `FLOWPILOT_APPLY_INDEXES=1` (local development), and
+    readiness verifies critical indexes read-only. Verified by
+    `search-index-deployment` + orders/pagination/dealers/db-indexes/health
+    suites and route-filter assertions (prefix ranges, no `$regex`).
+    Remaining #15 items are the live ones already recorded: explain-plan/
+    million-record certification on a real cluster and materialized read
+    models for the remaining capped reports.
 
 ### 16. Structured observability, readiness and SLOs
 

@@ -52,6 +52,15 @@ describe('dealer network cursor pagination', () => {
     expect(options.sort).toEqual({ revenue: -1, _id: -1 });
   });
 
+  test('search uses indexed prefix ranges instead of substring regex', async () => {
+    const response = await GET(new NextRequest('https://app.example/api/network/dealers?limit=2&q=UCI-1'));
+    expect(response.status).toBe(200);
+    const filter = find.mock.calls[0][0] as Record<string, any>;
+    const fields = (filter.$or as Array<Record<string, unknown>>).map((clause) => Object.keys(clause)[0]);
+    expect(fields).toEqual(['nameKey', 'dealerCodeKey', 'customerIdKey']);
+    expect(JSON.stringify(filter)).not.toContain('$regex');
+  });
+
   test('rejects cursors replayed under different filters or sorts', async () => {
     const first = await (await GET(new NextRequest('https://app.example/api/network/dealers?limit=2&risk=high'))).json();
     const replayFilter = await GET(new NextRequest(

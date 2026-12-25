@@ -43,8 +43,22 @@ async function defaultPingDatabase(): Promise<{ ok: boolean; latencyMs: number }
 }
 
 async function defaultCheckIndexes(): Promise<{ vectorIndexPresent: boolean; textIndexPresent: boolean }> {
-  const { verifyRetrievalIndexes } = await import('@/lib/ai/memory');
-  return withSpan('mongo.indexes.check', { source: 'readiness' }, verifyRetrievalIndexes);
+  const [{ verifyRetrievalIndexes }, { verifyQueryIndexes }] = await Promise.all([
+    import('@/lib/ai/memory'),
+    import('@/lib/db-indexes'),
+  ]);
+  const conn = await dbConnect();
+  const [retrieval, appIndexes] = await Promise.all([
+    withSpan('mongo.indexes.check', { source: 'readiness' }, verifyRetrievalIndexes),
+    verifyQueryIndexes(conn.connection.db!),
+  ]);
+  return {
+    // App (deployment-provisioned) critical indexes gate readiness together
+    // with the retrieval indexes; the boolean fields keep their prior meaning
+    // for the vector/text pair.
+    vectorIndexPresent: retrieval.vectorIndexPresent && appIndexes.present,
+    textIndexPresent: retrieval.textIndexPresent && appIndexes.present,
+  };
 }
 
 interface QueueSpec {

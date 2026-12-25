@@ -4,11 +4,11 @@ import dbConnect from "@/lib/mongodb";
 import { AuthorizationError, requireCapability } from "@/lib/auth";
 import { readJsonObject, RequestValidationError } from "@/lib/validation/request";
 import { CursorError, cursorFromRow, decodeCursor, filterHash, parseLimit, withKeyset } from "@/lib/pagination/cursor";
+import { buildPrefixClauses, searchKey } from "@/lib/search/prefix";
 import mongoose from 'mongoose';
 import { InventoryMovement } from '@/models/InventoryMovement';
 
 const MAX_PAGE_SIZE = 100;
-const ESCAPE_RX = /[.*+?^${}()|[\]\\]/g;
 
 export async function GET(request: NextRequest) {
     try {
@@ -20,8 +20,13 @@ export async function GET(request: NextRequest) {
         const filter: Record<string, unknown> = { orgId: authCtx.orgId };
         if (category) filter.category = category;
         if (query) {
-            const rx = new RegExp(query.replace(ESCAPE_RX, '\\$&'), 'i');
-            filter.$or = [{ name: rx }, { category: rx }, { warehouse_location: rx }];
+            const clauses = buildPrefixClauses([
+                { field: 'nameKey', prefix: searchKey(query) },
+                { field: 'categoryKey', prefix: searchKey(query) },
+                { field: 'warehouseKey', prefix: searchKey(query) },
+            ]);
+            if (clauses.length) filter.$or = clauses;
+            else filter._id = { $in: [] };
         }
         const sort = [{ field: 'name', dir: 1 as const, type: 'string' as const }];
         const hash = filterHash({ filter, sort });

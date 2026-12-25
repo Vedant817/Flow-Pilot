@@ -3,6 +3,7 @@ import dbConnect from '@/lib/mongodb';
 import { AuthorizationError, requireCapability } from '@/lib/auth';
 import { ObjectId } from 'mongodb';
 import { CursorError, cursorFromRow, decodeCursor, filterHash, parseLimit, withKeyset } from '@/lib/pagination/cursor';
+import { buildPrefixClauses, searchKey } from '@/lib/search/prefix';
 
 const SOURCE_ID = 'uci-online-retail-352';
 const MAX_PAGE_SIZE = 100;
@@ -23,12 +24,13 @@ export async function GET(request: NextRequest) {
     if (risk && ['low', 'medium', 'high', 'critical'].includes(risk)) filter.riskLevel = risk;
     if (country) filter.country = country;
     if (q) {
-      const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      filter.$or = [
-        { name: { $regex: escaped, $options: 'i' } },
-        { dealerCode: { $regex: escaped, $options: 'i' } },
-        { customerId: { $regex: escaped, $options: 'i' } },
-      ];
+      const clauses = buildPrefixClauses([
+        { field: 'nameKey', prefix: searchKey(q) },
+        { field: 'dealerCodeKey', prefix: searchKey(q) },
+        { field: 'customerIdKey', prefix: searchKey(q) },
+      ]);
+      if (clauses.length) filter.$or = clauses;
+      else filter._id = { $in: [] };
     }
 
     const sort = [{

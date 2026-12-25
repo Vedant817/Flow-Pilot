@@ -26,9 +26,9 @@ import {
 } from '@/lib/orders/idempotency';
 import { priceOrder, computeDiscount, parseOrderDateToIST } from '@/lib/promotions/pricing';
 import { matchesSignals } from '@/lib/promotions/engine';
+import { buildPrefixClauses, phoneKey, searchKey } from '@/lib/search/prefix';
 
 const MAX_PAGE_SIZE = 100;
-const ESCAPE_RX = /[.*+?^${}()|[\]\\]/g;
 
 /**
  * Paginated order feed. Filtering and paging happen inside MongoDB
@@ -50,9 +50,15 @@ export async function GET(request: NextRequest) {
     if (status && ['pending', 'pending fulfillment', 'partially fulfilled', 'fulfilled', 'canceled'].includes(status)) filter.status = status;
     if (since) filter.date = { ...(filter.date as object ?? {}), $gte: since };
     if (q) {
+      // Indexed prefix search over normalized keys (no substring scans).
       const capped = q.slice(0, 100);
-      const rx = new RegExp(capped.replace(ESCAPE_RX, '\\$&'), 'i');
-      filter.$or = [{ name: rx }, { email: rx }, { phone: rx }];
+      const clauses = buildPrefixClauses([
+        { field: 'nameKey', prefix: searchKey(capped) },
+        { field: 'emailNormalized', prefix: searchKey(capped) },
+        { field: 'phoneKey', prefix: phoneKey(capped) },
+      ]);
+      if (clauses.length) filter.$or = clauses;
+      else filter._id = { $in: [] };
     }
 
     const sort = [

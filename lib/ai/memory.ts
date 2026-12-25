@@ -86,6 +86,16 @@ export async function verifyRetrievalIndexes(): Promise<{
   return { vectorIndex: 'vec_idx_v3', vectorIndexPresent, textIndex: 'hybrid_text', textIndexPresent };
 }
 
+/**
+ * Deployment-owned provisioning for retrieval indexes (text + Atlas vector).
+ * The runtime no longer creates indexes; `scripts/apply-indexes.ts` calls
+ * this with admin credentials. Silently no-ops on non-Atlas MongoDB.
+ */
+export async function provisionRetrievalIndexes(): Promise<void> {
+  boot.vectorIndexChecked = false;
+  await ensureVectorIndex();
+}
+
 /** Attempts to provision an Atlas Vector Search index; silently no-ops on non-Atlas MongoDB. */
 async function ensureVectorIndex(): Promise<void> {
   if (boot.vectorIndexChecked) return;
@@ -182,7 +192,6 @@ export async function bootstrapKnowledge(): Promise<void> {
   if (boot.knowledgeSeeded) return;
   boot.knowledgeSeeded = true;
   try {
-    await ensureVectorIndex();
     const col = await getCollection();
     const count = await col.countDocuments({ orgId: 'global', kind: 'knowledge' });
     if (count >= KNOWLEDGE_CORPUS.length) return;

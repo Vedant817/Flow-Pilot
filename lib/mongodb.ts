@@ -1,5 +1,5 @@
 import mongoose, { Mongoose } from 'mongoose';
-import { ensureQueryIndexes } from './db-indexes';
+import { ensureQueryIndexes, shouldApplyIndexesOnStartup } from './db-indexes';
 import { logError, logEvent, withSpan } from './observability/telemetry';
 
 const MONGO_URI = process.env.MONGO_URI;
@@ -43,12 +43,18 @@ async function dbConnect(): Promise<Mongoose> {
             logEvent('info', 'mongo.connected');
 
             const db = mongooseInstance.connection.db!;
-            // Share global promise for index bootstrapping (awaited, not fire-and-forget)
+            // Index DDL is deployment-owned (scripts/apply-indexes.ts with
+            // admin credentials). The runtime only applies it when explicitly
+            // opted in for local development; readiness verifies presence.
             if (!global.__flowpilotIndexPromise) {
-                global.__flowpilotIndexPromise = withSpan('mongo.indexes', { source: 'startup' }, () => ensureQueryIndexes(db))
-                    .catch((error) => {
-                        global.__flowpilotIndexPromise = undefined;
-                        throw error;
+                global.__flowpilotIndexPromise = shouldApplyIndexesOnStartup()
+                    ? withSpan('mongo.indexes', { source: 'startup' }, () => ensureQueryIndexes(db))
+                        .catch((error) => {
+                            global.__flowpilotIndexPromise = undefined;
+                            throw error;
+                        })
+                    : Promise.resolve().then(() => {
+                        logEvent('info', 'mongo.indexes.skipped', { source: 'startup' });
                     });
             }
             await global.__flowpilotIndexPromise;

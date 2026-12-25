@@ -165,6 +165,16 @@ export async function ensureQueryIndexes(db: Db): Promise<void> {
       { orgId: 1, providerId: 1, eventId: 1 },
       { unique: true },
     ),
+    // Indexed tenant prefix search (normalized keys; see lib/search/prefix.ts)
+    db.collection('orders').createIndex({ orgId: 1, nameKey: 1, date: -1, time: -1, _id: -1 }),
+    db.collection('orders').createIndex({ orgId: 1, emailNormalized: 1, date: -1, time: -1, _id: -1 }),
+    db.collection('orders').createIndex({ orgId: 1, phoneKey: 1, date: -1, time: -1, _id: -1 }),
+    db.collection('inventory').createIndex({ orgId: 1, nameKey: 1, _id: 1 }),
+    db.collection('inventory').createIndex({ orgId: 1, categoryKey: 1, name: 1, _id: 1 }),
+    db.collection('inventory').createIndex({ orgId: 1, warehouseKey: 1, name: 1, _id: 1 }),
+    db.collection('demo_uci_dealers').createIndex({ sourceId: 1, nameKey: 1 }),
+    db.collection('demo_uci_dealers').createIndex({ sourceId: 1, dealerCodeKey: 1 }),
+    db.collection('demo_uci_dealers').createIndex({ sourceId: 1, customerIdKey: 1 }),
   ];
 
   const results = await Promise.allSettled(ops);
@@ -177,4 +187,66 @@ export async function ensureQueryIndexes(db: Db): Promise<void> {
       'Required database indexes could not be created'
     );
   }
+}
+
+/**
+ * Index DDL is deployment-owned: production app credentials must not need
+ * schema-administration privileges. `scripts/apply-indexes.ts` (run by the
+ * deployment pipeline with admin credentials) calls `ensureQueryIndexes`;
+ * the runtime only *verifies* via `verifyQueryIndexes`. Local development
+ * may opt back in with FLOWPILOT_APPLY_INDEXES=1.
+ */
+export function shouldApplyIndexesOnStartup(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return env.FLOWPILOT_APPLY_INDEXES === '1';
+}
+
+export interface CriticalIndexSpec {
+  collection: string;
+  key: Record<string, number>;
+}
+
+/** Subset whose absence degrades readiness (cursor feeds + indexed search). */
+export const CRITICAL_INDEXES: CriticalIndexSpec[] = [
+  { collection: 'orders', key: { orgId: 1, date: -1, time: -1, _id: -1 } },
+  { collection: 'orders', key: { orgId: 1, nameKey: 1, date: -1, time: -1, _id: -1 } },
+  { collection: 'orders', key: { orgId: 1, emailNormalized: 1, date: -1, time: -1, _id: -1 } },
+  { collection: 'orders', key: { orgId: 1, phoneKey: 1, date: -1, time: -1, _id: -1 } },
+  { collection: 'inventory', key: { orgId: 1, name: 1, _id: 1 } },
+  { collection: 'inventory', key: { orgId: 1, nameKey: 1, _id: 1 } },
+  { collection: 'inventory', key: { orgId: 1, categoryKey: 1, name: 1, _id: 1 } },
+  { collection: 'inventory', key: { orgId: 1, warehouseKey: 1, name: 1, _id: 1 } },
+  { collection: 'promotion_schemes', key: { orgId: 1, status: 1, 'limits.validUntil': -1, priority: -1, _id: -1 } },
+  { collection: 'coupons', key: { orgId: 1, issuedAt: -1, _id: -1 } },
+  { collection: 'errors', key: { orgId: 1, timestamp: -1, _id: -1 } },
+  { collection: 'feedback', key: { orgId: 1, createdAt: -1, _id: -1 } },
+  { collection: 'order_events', key: { orgId: 1, orderId: 1, at: 1, _id: 1 } },
+  { collection: 'adapter_sync_jobs', key: { orgId: 1, providerId: 1, status: 1, availableAt: 1, createdAt: 1 } },
+];
+
+function sameKey(a: Record<string, unknown>, b: Record<string, number>): boolean {
+  const aKeys = Object.keys(a);
+  const bKeys = Object.keys(b);
+  return aKeys.length === bKeys.length && bKeys.every((key, index) => aKeys[index] === key && a[key] === b[key]);
+}
+
+/** Read-only existence check used by readiness probes and the deploy script. */
+export async function verifyQueryIndexes(db: Db): Promise<{
+  present: boolean;
+  total: number;
+  missing: CriticalIndexSpec[];
+}> {
+  const missing: CriticalIndexSpec[] = [];
+  for (const spec of CRITICAL_INDEXES) {
+    let found = false;
+    try {
+      const indexes = await db.collection(spec.collection).listIndexes().toArray();
+      found = indexes.some((idx) => sameKey((idx as { key?: Record<string, unknown> }).key ?? {}, spec.key));
+    } catch {
+      found = false;
+    }
+    if (!found) missing.push(spec);
+  }
+  return { present: missing.length === 0, total: CRITICAL_INDEXES.length, missing };
 }

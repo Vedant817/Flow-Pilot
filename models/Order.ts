@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document, Model } from 'mongoose';
+import { phoneKey, searchKey } from '@/lib/search/prefix';
 
 interface Product {
     productId?: string;
@@ -12,7 +13,9 @@ interface Product {
 
 export interface IOrder extends Document {
     name: string;
+    nameKey?: string;
     phone: string;
+    phoneKey?: string;
     email: string;
     emailNormalized?: string;
     orgId: string;
@@ -56,7 +59,9 @@ const ProductSchema = new Schema<Product>({
 
 const OrderSchema = new Schema<IOrder>({
     name: { type: String, required: true },
+    nameKey: { type: String },
     phone: { type: String, default: '' },
+    phoneKey: { type: String },
     email: { type: String, required: true, trim: true },
     emailNormalized: { type: String, trim: true, lowercase: true, index: true },
     orgId: { type: String, required: true, index: true },
@@ -95,6 +100,8 @@ OrderSchema.pre('validate', function () {
     if (this.email && !this.emailNormalized) {
         this.emailNormalized = this.email.toLowerCase().trim();
     }
+    this.nameKey = searchKey(this.name) || undefined;
+    this.phoneKey = phoneKey(this.phone) || undefined;
 });
 
 OrderSchema.index({ orgId: 1, date: -1 });
