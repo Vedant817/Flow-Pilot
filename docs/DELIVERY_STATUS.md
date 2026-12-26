@@ -150,9 +150,53 @@ seeded with 120,000 orders / 2,000 inventory / legacy-org fixtures):
 - `GET /api/health/ready` against the replica set: database `ok`, indexes
   degraded only on the Atlas vector index vanilla MongoDB cannot provide.
 
+Realistic public-dataset pass (2026-12-26, same disposable replica set):
+
+- UCI Online Retail (official UCI archive 352, CC BY 4.0) imported via
+  `scripts/import-uci-retail.ts --reset`: 541,909 lines read, 25,901 invoices,
+  4,381 dealers, 4,070 products across `demo_uci_*`; import ledger
+  `completed`. `indexes:apply` re-verified critical set 14/14 present.
+- Dealer-network data layer verified by replicating the exact route queries
+  (`/api/network/overview`, `/api/network/dealers`) against this data:
+  summary 4,381 dealers (3,662 active / 719 credit hold), revenue
+  10,666,684.54, return rate 8.4%, 1,737 high/critical risk; UK dominates
+  (3,951 dealers, revenue 9,025,222.08 of 38 countries). Keyset page 2 has no
+  overlap with page 1; prefix search `uci-123` matches 43 dealers (and
+  correctly 0 for nonexistent customer 12345). All hot paths explain as
+  IXSCAN with docsExamined == limit (26) — revenue/riskScore/outstanding/
+  lastOrder sorts, risk queue, OR prefix search over `*Key` indexes, 90-day
+  trend, recent returns, top products. No COLLSCANs.
+- Live public-daily import (`scripts/import-daily-public.ts --reset
+  --limit=25`) against the real internet APIs: Open Food Facts 24 products
+  written (1 skipped by cleaning rules), USAspending 25 awards, 21 merged
+  signal docs (live Open-Meteo + Frankfurter USD/INR 92.89); one transient
+  Nager.Date holiday fetch failure was handled as no-holidays. Ledger
+  `completed`. These `demo_public_*` collections have no app reader yet —
+  dataset infrastructure only.
+- Encrypted backup over the realistic data: 576,644 documents / 12
+  collections, one consistent transaction snapshot; isolated restore drill
+  `ok:true` (exit 0), 0 exceptions, ~31s, counts match source per collection
+  (incl. the completed `outbox_events` doc the drill asserts on); isolated
+  target dropped afterwards.
+- App readiness (`getReadiness`) against this database: database `ok`,
+  `appIndexesPresent:true`, `textIndexPresent:true`, jobs `ok`; degraded
+  only on `vectorIndexPresent:false` (Atlas-only, expected on vanilla
+  MongoDB).
+- Jest network suites (metrics + dealer pagination): 2 suites / 7 tests
+  passed.
+
+Production deployment (2026-12-26): Vercel project fixed (cron moved to
+GitHub Actions; Root Directory corrected to repo root), production
+deployment Ready, `GET /api/health/ready` on the production alias returns
+`ready` with all index checks `ok` (deployment-owned indexes applied to
+prod `store_db`), and the GitHub `cron-sync` workflow passed a manual
+dispatch end-to-end (Shopify + carrier sweeps).
+
 Still not evidenced (needs staging credentials/cluster): Atlas vector search
 on a real Atlas cluster, provider sandboxes (Shopify/Stripe/Gmail/carrier/
-ERP), signed-in staging browser/load passes, and production deployment.
+ERP), HTTP-level dealer-network checks and signed-in staging browser/load
+passes (both require a Clerk test org/session — dealer routes were verified
+at the data layer only, UNVERIFIED at the HTTP layer).
 
 Live end-user certification requires a disposable replica-set database and
 working test Clerk organizations/users. Never claim browser/live-service checks
