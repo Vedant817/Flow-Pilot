@@ -82,12 +82,14 @@ test('signed-in workspace admin reconciles only their workspace', async () => {
   expect(drainAllShopifyWorkspaces).not.toHaveBeenCalled();
 });
 
-test('vercel.json schedules the reconcile cron every six hours', () => {
+test('scheduled sweeps live in GitHub Actions, not Vercel cron (Hobby daily limit)', () => {
   const config = JSON.parse(readFileSync(join(process.cwd(), 'vercel.json'), 'utf8')) as {
     crons?: Array<{ path: string; schedule: string }>;
   };
-  expect(config.crons).toEqual([
-    { path: '/api/admin/shopify/process', schedule: '0 */6 * * *' },
-    { path: '/api/admin/carrier/process', schedule: '0 */6 * * *' },
-  ]);
+  expect(config.crons).toBeUndefined();
+  const workflow = readFileSync(join(process.cwd(), '.github/workflows/cron-sync.yml'), 'utf8');
+  expect(workflow).toContain('cron: "17 */6 * * *"');
+  expect(workflow).toContain('/api/admin/shopify/process');
+  expect(workflow).toContain('/api/admin/carrier/process');
+  expect(workflow).toContain('CRON_SECRET');
 });
