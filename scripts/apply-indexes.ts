@@ -24,7 +24,7 @@ async function main(): Promise<void> {
   // lib/mongodb captures MONGO_URI at module load; point it at the admin URI
   // before dynamically importing the retrieval helpers.
   process.env.MONGO_URI ??= mongoUri;
-  const { provisionRetrievalIndexes, verifyRetrievalIndexes } = await import('../lib/ai/memory');
+  const { provisionRetrievalIndexes, verifyRetrievalIndexes } = await import('../lib/ai/indexes');
 
   const client = new MongoClient(mongoUri);
   try {

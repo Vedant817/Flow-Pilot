@@ -52,7 +52,7 @@ async function defaultCheckIndexes(): Promise<{ vectorIndexPresent: boolean; tex
     .catch(() => ({ present: false }));
   const retrievalPromise = (async () => {
     try {
-      const { verifyRetrievalIndexes } = await import('@/lib/ai/memory');
+      const { verifyRetrievalIndexes } = await import('@/lib/ai/indexes');
       return await withSpan('mongo.indexes.check', { source: 'readiness' }, verifyRetrievalIndexes);
     } catch {
       return { vectorIndexPresent: false, textIndexPresent: false };
