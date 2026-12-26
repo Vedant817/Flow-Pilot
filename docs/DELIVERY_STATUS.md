@@ -139,9 +139,9 @@ discouraged by its own README):
   warm); `npm run verify` exit 0 in 83s warm locally.
 - CI caches `.next/cache` (next/jest transforms + build cache, 90.46 MiB
   saved) and `tsconfig.tsbuildinfo`, keyed on lockfile/config hashes with
-  prefix restore-keys. First populating run: Verify job 113s (cache save +
-  cold transforms) vs the 75s no-cache baseline for `199d0fa`; benefit
-  shows on cache-hit runs.
+  prefix restore-keys. Measured job durations: 75s no-cache baseline
+  (`199d0fa`, serial), 113s first populating run (`faa6cdb`), 55s on the
+  first cache-hit run (`1c60826`) — ~27% below baseline steady-state.
 - ExcelJS `sharedStrings: 'emit'` evaluated for the UCI importer and
   rejected: parse-only bench 8.9s vs 8.5–9.3s for current `'cache'`, and
   `'emit'` corrupts string cells (2,947 vs 4,070 distinct SKUs). Parse is
