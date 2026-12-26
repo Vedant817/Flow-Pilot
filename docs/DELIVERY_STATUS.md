@@ -129,6 +129,31 @@ passing — plus `npm run lint` clean (0 problems) and `npm audit` at 4 high
 (dev-only jsdom chain). The build used a synthetic publishable Clerk key, not
 live service credentials.
 
+Live disposable-cluster pass (2026-12-26, local Docker MongoDB 7 replica set,
+seeded with 120,000 orders / 2,000 inventory / legacy-org fixtures):
+
+- `indexes:apply` exits 0: runtime skipped DDL (`mongo.indexes.skipped`),
+  admin script applied all indexes, critical set verified 14/14, `hybrid_text`
+  present; vector index correctly absent on vanilla MongoDB.
+- Explain checks are IXSCAN with bounded keys examined (orders prefix feed:
+  1,144 keys / 25 returned over 120k orders; inventory prefix: 111 keys;
+  org feed: 25 keys).
+- Encrypted backup: 122,004 documents / 51 collections in one consistent
+  transaction snapshot. Restore drill to an isolated database: `ok:true`,
+  0 exceptions, ~13s; wrong-key restore refused (exit 1). The drill caught
+  and this slice fixed a real bug (index keys captured as `$numberInt`
+  wrappers).
+- Workspace migration rehearsal: dry-run, then atomic apply moved 3 legacy
+  records; source verified empty, target populated.
+- Outbox drain processed the seeded order end-to-end (rollup, signals, and
+  memory consumers done; rollup row written).
+- `GET /api/health/ready` against the replica set: database `ok`, indexes
+  degraded only on the Atlas vector index vanilla MongoDB cannot provide.
+
+Still not evidenced (needs staging credentials/cluster): Atlas vector search
+on a real Atlas cluster, provider sandboxes (Shopify/Stripe/Gmail/carrier/
+ERP), signed-in staging browser/load passes, and production deployment.
+
 Live end-user certification requires a disposable replica-set database and
 working test Clerk organizations/users. Never claim browser/live-service checks
 when only source review or mocks were used.
