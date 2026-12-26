@@ -243,7 +243,10 @@ async function readAll(cursor: unknown): Promise<Record<string, unknown>[]> {
 
 function plainJson(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
-  return JSON.parse(EJSON.stringify(value, { relaxed: false }) as string) as Record<string, unknown>;
+  // Relaxed mode keeps index key directions (1/-1) and option numbers as JS
+  // numbers; relaxed:false would wrap them in $numberInt objects that
+  // createIndex rejects on restore.
+  return JSON.parse(EJSON.stringify(value, { relaxed: true }) as string) as Record<string, unknown>;
 }
 
 async function captureIndexes(collection: BackupCollectionLike): Promise<BackupIndexSpec[]> {

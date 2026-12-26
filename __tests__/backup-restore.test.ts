@@ -129,6 +129,10 @@ describe('backup snapshot and encrypted artifact', () => {
     expect(snapshot.manifest.outbox.countsByStatus).toMatchObject({ completed: 1, pending: 1 });
     expect(snapshot.manifest.collections.find((c) => c.name === 'orders')?.indexes)
       .toContainEqual(expect.objectContaining({ name: 'orders_feed' }));
+    // Regression: captured index keys must be plain numbers, not $numberInt wrappers.
+    const ordersFeed = snapshot.manifest.collections.find((c) => c.name === 'orders')!.indexes
+      .find((idx) => idx.name === 'orders_feed')!;
+    expect(Object.values(ordersFeed.key).every((v) => typeof v === 'number')).toBe(true);
 
     const artifactKey = key();
     const artifact = encryptBackupPayload(snapshot.payload, { key: artifactKey, backupId: snapshot.manifest.backupId });
