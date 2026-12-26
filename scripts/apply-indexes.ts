@@ -9,6 +9,7 @@
  * MONGO_URI is used when MONGO_ADMIN_URI is unset (local development).
  */
 import { MongoClient } from 'mongodb';
+import mongoose from 'mongoose';
 import { ensureQueryIndexes, verifyQueryIndexes } from '../lib/db-indexes';
 import { backfillSearchKeys } from '../lib/migrations/framework';
 
@@ -50,6 +51,8 @@ async function main(): Promise<void> {
     }
   } finally {
     await client.close().catch(() => undefined);
+    // Retrieval helpers connect through Mongoose; close it so the script exits.
+    await mongoose.disconnect().catch(() => undefined);
   }
 }
 
