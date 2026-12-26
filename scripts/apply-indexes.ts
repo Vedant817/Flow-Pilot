@@ -29,7 +29,10 @@ async function main(): Promise<void> {
   const client = new MongoClient(mongoUri);
   try {
     await client.connect();
-    const db = client.db(process.env.BACKUP_SOURCE_DB?.trim() || undefined);
+    // The runtime hardcodes dbName 'store_db' (lib/mongodb.ts); default to the
+    // same database here — connection URIs without a path database would
+    // otherwise land indexes in the driver's default 'test' database.
+    const db = client.db(process.env.BACKUP_SOURCE_DB?.trim() || 'store_db');
     await ensureQueryIndexes(db);
     await provisionRetrievalIndexes();
     const backfill = await backfillSearchKeys(db as never);
