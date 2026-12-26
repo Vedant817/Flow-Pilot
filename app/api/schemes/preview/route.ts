@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { readJsonObject } from '@/lib/validation/request';
 import dbConnect from '@/lib/mongodb';
 import { PromotionScheme, type IPromotionScheme } from '@/models/PromotionScheme';
 import { matchesSignals, type PromotionSignal } from '@/lib/promotions/engine';
@@ -13,7 +14,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const authCtx = await requirePermission('promotions:write');
-    const body = await req.json() as Record<string, unknown>;
+    const body = await readJsonObject(req, { maxBytes: 32_768 }) as unknown as Record<string, unknown>;
     // body may be either { schemeId } or inline eligibility to test
     const { schemeId, eligibility } = body ?? {};
     const orgId = authCtx.orgId;

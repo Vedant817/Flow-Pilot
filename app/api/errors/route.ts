@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { Error as ErrorModel } from "@/models/Error";
 import dbConnect from "@/lib/mongodb";
 import { AuthorizationError, requireCapability, requirePermission, requireWorkspace } from "@/lib/auth";
+import { readJsonObject, RequestValidationError } from "@/lib/validation/request";
 import { CursorError, cursorFromRow, decodeCursor, filterHash, parseLimit, withKeyset } from "@/lib/pagination/cursor";
 
 // GET - Fetch all errors
@@ -77,11 +78,11 @@ export async function POST(request: NextRequest) {
         const authCtx = await requireWorkspace();
         await dbConnect();
 
-        const body = await request.json();
+        const body = await readJsonObject(request, { maxBytes: 16_384 });
         const { errorMessage, type, severity } = body;
 
         // Validation
-        if (!errorMessage || !type || !severity) {
+        if (typeof errorMessage !== 'string' || typeof type !== 'string' || typeof severity !== 'string' || !errorMessage || !type || !severity) {
             return NextResponse.json(
                 {
                     success: false,
@@ -163,6 +164,9 @@ export async function POST(request: NextRequest) {
 
     } catch (error) {
         if (error instanceof AuthorizationError) {
+            return NextResponse.json({ success: false, error: error.message }, { status: error.status });
+        }
+        if (error instanceof RequestValidationError) {
             return NextResponse.json({ success: false, error: error.message }, { status: error.status });
         }
         console.error("Error adding error log:", error instanceof Error ? error.name : 'UnknownError');

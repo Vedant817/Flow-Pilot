@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { readJsonObject, RequestValidationError } from '@/lib/validation/request';
 import { Inventory } from "@/models/Inventory";
 import dbConnect from "@/lib/mongodb";
 import mongoose from "mongoose";
@@ -38,7 +39,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         if (!id || !isValidObjectId(id)) {
             return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
         }
-        const data = await request.json();
+        const data = await readJsonObject(request, { maxBytes: 32_768 });
         if (!data || typeof data !== 'object' || Array.isArray(data)) {
             return NextResponse.json({ error: 'Invalid inventory metadata payload' }, { status: 400 });
         }
@@ -94,6 +95,9 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         return NextResponse.json(inventory);
     } catch (error) {
         if (error instanceof AuthorizationError) {
+            return NextResponse.json({ error: error.message }, { status: error.status });
+        }
+        if (error instanceof RequestValidationError) {
             return NextResponse.json({ error: error.message }, { status: error.status });
         }
         console.error(error instanceof Error ? error.name : 'UnknownError');

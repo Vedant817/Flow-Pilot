@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { NextRequest, NextResponse } from 'next/server';
 import { AuthorizationError, requirePermission, requireWorkspace } from '@/lib/auth';
+import { readJsonObject, RequestValidationError } from '@/lib/validation/request';
 import dbConnect from '@/lib/mongodb';
 import { InventoryMovement } from '@/models/InventoryMovement';
 import { executeStockCommand } from '@/lib/inventory/commands';
@@ -45,8 +46,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   try {
     const auth = await requirePermission('inventory:write');
     const { id } = await params;
-    const body = await request.json();
-    if (!body || !['receipt', 'adjustment', 'reserve', 'release', 'fulfill', 'return', 'quarantine_release', 'quarantine_scrap', 'quarantine_rework'].includes(body.kind) ||
+    const body = await readJsonObject(request, { maxBytes: 16_384 });
+    if (!body || !['receipt', 'adjustment', 'reserve', 'release', 'fulfill', 'return', 'quarantine_release', 'quarantine_scrap', 'quarantine_rework'].includes(body.kind as string) ||
       typeof body.units !== 'number' || typeof body.reason !== 'string' ||
       (body.orderId != null && typeof body.orderId !== 'string')) {
       throw new StockConflict('Invalid stock movement payload', 400);
@@ -71,6 +72,7 @@ function failure(error: unknown) {
   if (error instanceof AuthorizationError || error instanceof StockConflict || error instanceof IdempotencyError) {
     return NextResponse.json({ error: error.message }, { status: error.status });
   }
+  if (error instanceof RequestValidationError) return NextResponse.json({ error: error.message }, { status: error.status });
   if (error instanceof SyntaxError) return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
   console.error('Inventory movement request failed', error instanceof Error ? error.name : 'UnknownError');
   return NextResponse.json({ error: 'Stock operation unavailable' }, { status: 503 });

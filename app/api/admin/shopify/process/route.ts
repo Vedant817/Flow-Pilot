@@ -3,6 +3,7 @@ import { timingSafeEqual } from 'crypto';
 import { AuthorizationError, isAdminSecretValid, requireCapability } from '@/lib/auth';
 import dbConnect from '@/lib/mongodb';
 import { drainAllShopifyWorkspaces, drainShopifyJobs } from '@/lib/shopify/jobs';
+import { readOptionalJsonObject } from '@/lib/validation/request';
 import { enqueueShopifyJob, type ShopifyDb } from '@/lib/shopify/connection';
 import type { SyncDb } from '@/lib/shopify/sync';
 import { logError, observeHttpRequest } from '@/lib/observability/telemetry';
@@ -21,7 +22,7 @@ export async function POST(request: NextRequest) {
 async function processShopifyPost(request: NextRequest) {
   try {
     const auth = await requireCapability('service.shopifySync', request);
-    const body = await request.json().catch(() => ({}));
+    const body = await readOptionalJsonObject(request, { maxBytes: 16_384 });
     const limit =
       typeof body?.limit === 'number' && Number.isFinite(body.limit)
         ? Math.floor(body.limit)

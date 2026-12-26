@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { readJsonObject, RequestValidationError } from '@/lib/validation/request';
 import dbConnect from '@/lib/mongodb';
 import { PromotionScheme } from '@/models/PromotionScheme';
 import { PromotionAudit } from '@/models/PromotionAudit';
@@ -30,7 +31,15 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     return NextResponse.json({ error: message }, { status });
   }
   const { id } = await params;
-  const body = await req.json();
+  let body: Awaited<ReturnType<typeof readJsonObject>>;
+  try {
+    body = await readJsonObject(req, { maxBytes: 65_536 });
+  } catch (e: unknown) {
+    if (e instanceof RequestValidationError) {
+      return NextResponse.json({ error: e.message }, { status: e.status });
+    }
+    return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
+  }
   const { version, ...updates } = body ?? {};
 
   await dbConnect();

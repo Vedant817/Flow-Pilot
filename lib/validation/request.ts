@@ -24,20 +24,53 @@ export async function readJsonObject(
   options?: { maxBytes?: number },
 ): Promise<JsonObject> {
   const maxBytes = options?.maxBytes ?? 65_536;
-  const declared = Number(request.headers.get('content-length') ?? '');
+  const declared = Number(request.headers?.get?.('content-length') ?? '');
   if (Number.isFinite(declared) && declared > maxBytes) {
     throw new RequestValidationError('Request body is too large', 413);
   }
   let parsed: unknown;
-  try {
-    parsed = await request.json();
-  } catch {
-    throw new RequestValidationError('Request body must be valid JSON', 400);
+  if (typeof request.arrayBuffer === 'function') {
+    // Enforce the bound on actual bytes, not only the declared header.
+    const buffer = await request.arrayBuffer().catch(() => null);
+    if (buffer === null) {
+      throw new RequestValidationError('Request body must be valid JSON', 400);
+    }
+    if (buffer.byteLength > maxBytes) {
+      throw new RequestValidationError('Request body is too large', 413);
+    }
+    try {
+      parsed = JSON.parse(new TextDecoder().decode(buffer));
+    } catch {
+      throw new RequestValidationError('Request body must be valid JSON', 400);
+    }
+  } else {
+    try {
+      parsed = await request.json();
+    } catch {
+      throw new RequestValidationError('Request body must be valid JSON', 400);
+    }
   }
   if (!isPlainObject(parsed)) {
     throw new RequestValidationError('Request body must be a JSON object', 400);
   }
   return parsed;
+}
+
+/**
+ * Optional-body variant for cron/service endpoints that legitimately receive
+ * empty bodies: malformed/empty bodies fall back to {}, but the size bound
+ * still fails closed with 413.
+ */
+export async function readOptionalJsonObject(
+  request: NextRequest,
+  options?: { maxBytes?: number },
+): Promise<JsonObject> {
+  try {
+    return await readJsonObject(request, options);
+  } catch (error) {
+    if (error instanceof RequestValidationError && error.status === 413) throw error;
+    return {};
+  }
 }
 
 export function boundedString(

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import dbConnect from "@/lib/mongodb";
 import { AuthorizationError, requirePermission, requireWorkspace } from "@/lib/auth";
+import { readJsonObject, RequestValidationError } from "@/lib/validation/request";
 import { getDeadstockSalesReadModel } from "@/lib/analytics/read-models";
 import { Inventory } from "@/models/Inventory";
 
@@ -325,7 +326,7 @@ export async function POST(request: NextRequest) {
         const authCtx = await requirePermission('pricing:write');
         await dbConnect();
         
-        const { action, productIds, discountPercentage, newPrice } = await request.json();
+        const { action, productIds, discountPercentage, newPrice } = await readJsonObject(request, { maxBytes: 16_384 });
 
         if (!action || !productIds || !Array.isArray(productIds)) {
             return NextResponse.json({
@@ -402,6 +403,9 @@ export async function POST(request: NextRequest) {
 
     } catch (error) {
         if (error instanceof AuthorizationError) {
+            return NextResponse.json({ error: error.message }, { status: error.status });
+        }
+        if (error instanceof RequestValidationError) {
             return NextResponse.json({ error: error.message }, { status: error.status });
         }
         console.error("Error processing deadstock actions:", error instanceof Error ? error.name : 'UnknownError');

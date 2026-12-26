@@ -2,11 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import dbConnect from "@/lib/mongodb";
 import { Inventory } from "@/models/Inventory";
 import { AuthorizationError, requireCapability } from "@/lib/auth";
+import { readJsonObject, RequestValidationError } from "@/lib/validation/request";
 
 export async function PUT(request: NextRequest) {
     try {
         const authCtx = await requireCapability('tenant.pricing.write');
-        const { productId, newPrice } = await request.json();
+        const { productId, newPrice } = await readJsonObject(request, { maxBytes: 16_384 });
         
         if (!productId || newPrice === undefined || newPrice === null) {
             return NextResponse.json({
@@ -23,7 +24,7 @@ export async function PUT(request: NextRequest) {
 
         await dbConnect();
 
-        const product = await Inventory.findOne({ _id: productId, orgId: authCtx.orgId });
+        const product = await Inventory.findOne({ _id: String(productId), orgId: authCtx.orgId });
         if (!product) {
             return NextResponse.json({ error: "Product not found" }, { status: 404 });
         }
@@ -46,6 +47,9 @@ export async function PUT(request: NextRequest) {
 
     } catch (error) {
         if (error instanceof AuthorizationError) {
+            return NextResponse.json({ error: error.message }, { status: error.status });
+        }
+        if (error instanceof RequestValidationError) {
             return NextResponse.json({ error: error.message }, { status: error.status });
         }
         console.error("Error updating price:", error instanceof Error ? error.name : 'UnknownError');

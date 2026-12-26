@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { readJsonObject, RequestValidationError } from '@/lib/validation/request';
 import { NextRequest, NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
 import { requirePermission, AuthorizationError } from '@/lib/auth';
@@ -18,7 +19,10 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   const { id } = await params;
   if (!mongoose.isValidObjectId(id)) return NextResponse.json({ error: 'Invalid draft ID' }, { status: 400 });
   let body: unknown;
-  try { body = await request.json(); } catch { return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 }); }
+  try { body = await readJsonObject(request, { maxBytes: 65_536 }); } catch (e: unknown) {
+    if (e instanceof RequestValidationError) return NextResponse.json({ error: e.message }, { status: e.status });
+    return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
+  }
   const input = body as Record<string, unknown> | null;
   if (!input || !['confirm', 'dismiss'].includes(String(input.action))) {
     return NextResponse.json({ error: 'Invalid action' }, { status: 400 });

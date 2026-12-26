@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { readOptionalJsonObject } from '@/lib/validation/request';
 import { ObjectId } from 'mongodb';
 import { AuthorizationError, requireCapability } from '@/lib/auth';
 import dbConnect from '@/lib/mongodb';
@@ -61,7 +62,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const auth = await requireCapability('service.outbox', request);
-    const body = await request.json().catch(() => ({}));
+    const body = await readOptionalJsonObject(request, { maxBytes: 16_384 });
     if (body?.action !== 'retry' || typeof body?.eventId !== 'string' || !ObjectId.isValid(body.eventId)) {
       return NextResponse.json({ error: 'A retry action with a valid eventId is required' }, { status: 400 });
     }

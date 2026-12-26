@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { readJsonObject, RequestValidationError } from '@/lib/validation/request';
 import { NextRequest, NextResponse } from 'next/server';
 import { requirePermission, AuthorizationError } from '@/lib/auth';
 import dbConnect from '@/lib/mongodb';
@@ -20,7 +21,10 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   const { id } = await params;
   if (!mongoose.isValidObjectId(id)) return NextResponse.json({ error: 'Invalid review ID' }, { status: 400 });
   let payload: unknown;
-  try { payload = await request.json(); } catch { return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 }); }
+  try { payload = await readJsonObject(request, { maxBytes: 32_768 }); } catch (e: unknown) {
+    if (e instanceof RequestValidationError) return NextResponse.json({ error: e.message }, { status: e.status });
+    return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
+  }
   const { status, note, orderId } = (payload ?? {}) as { status?: unknown; note?: unknown; orderId?: unknown };
   if (!['resolved', 'dismissed', 'apply'].includes(status as string) || typeof note !== 'string' || !note.trim() || note.length > 1000) {
     return NextResponse.json({ error: 'A resolution status and note (1–1000 characters) are required' }, { status: 400 });

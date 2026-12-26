@@ -9,6 +9,7 @@ import { ReturnAuthorization } from '@/models/ReturnAuthorization';
 import { StockConflict } from '@/lib/inventory/ledger';
 import { resolveIdempotencyKey, IdempotencyError } from '@/lib/orders/idempotency';
 import { createShipment, markShipmentDelivered, requestReturn, decideReturn, receiveReturn, allocateOrder, cancelUnfulfilled, rotateTrackingLink, settleCreditMemo } from '@/lib/orders/operations';
+import { readJsonObject, RequestValidationError } from '@/lib/validation/request';
 import { ObjectId } from 'mongodb';
 import { CursorError, cursorFromRow, decodeCursor, filterHash, parseLimit, withKeyset } from '@/lib/pagination/cursor';
 
@@ -88,7 +89,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (request.headers.get('origin') && request.headers.get('origin') !== request.nextUrl.origin) throw new AuthorizationError('Cross-origin mutation refused', 403);
     const auth = await requireWorkspace();
     const { id } = await params;
-    const body = await request.json();
+    const body = await readJsonObject(request, { maxBytes: 65_536 });
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new StockConflict('Invalid operation payload', 400);
     const actor = { orgId: auth.orgId, userId: auth.userId, role: auth.role };
     const key = () => resolveIdempotencyKey(request.headers.get('idempotency-key'), body.idempotencyKey);
@@ -133,6 +134,7 @@ function failure(error: unknown) {
   if (error instanceof AuthorizationError || error instanceof StockConflict || error instanceof IdempotencyError) {
     return NextResponse.json({ error: error.message }, { status: error.status });
   }
+  if (error instanceof RequestValidationError) return NextResponse.json({ error: error.message }, { status: error.status });
   if (error instanceof SyntaxError) return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
   console.error('Order operation failed', error instanceof Error ? error.name : 'UnknownError');
   return NextResponse.json({ error: 'Operation unavailable; retry with the same idempotency key' }, { status: 503 });

@@ -6,6 +6,7 @@ import type { IMessage } from '@/models/Conversation';
 import { streamCopilotResponse, type CopilotContext } from '@/lib/ai/copilot';
 import { rateLimitAsync } from '@/lib/rate-limit';
 import { AuthorizationError, requireCapability } from '@/lib/auth';
+import { readJsonObject, RequestValidationError } from '@/lib/validation/request';
 import { redactSensitiveText, toolPolicySnapshot } from '@/lib/ai/governance';
 import { getModelInfo } from '@/lib/ai/generator';
 import { deadlineSignal } from '@/lib/ai/runtime';
@@ -26,7 +27,10 @@ export async function POST(req: NextRequest) {
   }
 
   let body: unknown;
-  try { body = await req.json(); } catch { return Response.json({ error: 'Invalid JSON' }, { status: 400 }); }
+  try { body = await readJsonObject(req, { maxBytes: 32_768 }); } catch (e: unknown) {
+    if (e instanceof RequestValidationError) return Response.json({ error: e.message }, { status: e.status });
+    return Response.json({ error: 'Invalid JSON' }, { status: 400 });
+  }
   if (!body || typeof body !== 'object' || Array.isArray(body) || typeof (body as { query?: unknown }).query !== 'string') {
     return Response.json({ error: 'Query must be text' }, { status: 400 });
   }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
 import { PromotionScheme } from '@/models/PromotionScheme';
+import { readOptionalJsonObject } from '@/lib/validation/request';
 import { SchemeIssueJob } from '@/models/SchemeIssueJob';
 import { PromotionAudit } from '@/models/PromotionAudit';
 import { AuthorizationError, requireCapability } from '@/lib/auth';
@@ -55,7 +56,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Unauthorized' }, { status });
   }
 
-  const body = await req.json().catch(() => ({}));
+  const body = await readOptionalJsonObject(req, { maxBytes: 16_384 });
   const orgId = authCtx.orgId;
   const owner = String(authCtx.userId);
 

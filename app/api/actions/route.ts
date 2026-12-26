@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { ObjectId } from 'mongodb';
 import dbConnect from '@/lib/mongodb';
 import { AuthorizationError, requireCapability } from '@/lib/auth';
+import { readJsonObject, RequestValidationError } from '@/lib/validation/request';
 import { SCOREBOARD } from '@/lib/scoreboard/constants';
 import { isRecommendationsActive } from '@/lib/scoreboard/rank';
 import { buildCsvExport, buildWhatsappExport, type ExportRow } from '@/lib/scoreboard/export';
@@ -28,8 +29,11 @@ export async function POST(req: NextRequest) {
     const ctx = await requireCapability('tenant.scoreboard.act');
     let body: ActionBody;
     try {
-      body = (await req.json()) as ActionBody;
-    } catch {
+      body = await readJsonObject(req, { maxBytes: 16_384 }) as unknown as ActionBody;
+    } catch (e: unknown) {
+      if (e instanceof RequestValidationError) {
+        return NextResponse.json({ error: e.message }, { status: e.status });
+      }
       return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
     }
 

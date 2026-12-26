@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import dbConnect from "@/lib/mongodb";
 import { Inventory } from "@/models/Inventory";
 import { AuthorizationError, requirePermission, requireWorkspace } from "@/lib/auth";
+import { readJsonObject, RequestValidationError } from "@/lib/validation/request";
 import { getDeadstockSalesReadModel } from "@/lib/analytics/read-models";
 
 interface PricingAnalysis {
@@ -185,7 +186,7 @@ export async function GET() {
 export async function POST(request: NextRequest) {
     try {
         const authCtx = await requirePermission('pricing:write');
-        const { productId, newPrice, applyRecommendation } = await request.json();
+        const { productId, newPrice, applyRecommendation } = await readJsonObject(request, { maxBytes: 16_384 });
 
         if (!productId || (!newPrice && !applyRecommendation)) {
             return NextResponse.json({
@@ -201,7 +202,7 @@ export async function POST(request: NextRequest) {
         }
 
         const oldPrice = product.price;
-        product.price = newPrice;
+        product.price = Number(newPrice);
         await product.save();
 
         return NextResponse.json({
@@ -210,14 +211,17 @@ export async function POST(request: NextRequest) {
                 id: product._id,
                 name: product.name,
                 oldPrice: oldPrice,
-                newPrice: newPrice,
-                priceChange: newPrice - oldPrice,
-                priceChangePercent: ((newPrice - oldPrice) / oldPrice * 100).toFixed(2)
+                newPrice: Number(newPrice),
+                priceChange: Number(newPrice) - oldPrice,
+                priceChangePercent: ((Number(newPrice) - oldPrice) / oldPrice * 100).toFixed(2)
             }
         });
 
     } catch (error) {
         if (error instanceof AuthorizationError) {
+            return NextResponse.json({ error: error.message }, { status: error.status });
+        }
+        if (error instanceof RequestValidationError) {
             return NextResponse.json({ error: error.message }, { status: error.status });
         }
         console.error("Error updating price:", error instanceof Error ? error.name : 'UnknownError');
