@@ -6,7 +6,7 @@ export type CheckStatus = 'ok' | 'degraded' | 'down' | 'not_loaded';
 
 export interface ReadinessDeps {
   pingDatabase?: () => Promise<{ ok: boolean; latencyMs: number }>;
-  checkIndexes?: () => Promise<{ vectorIndexPresent: boolean; textIndexPresent: boolean }>;
+  checkIndexes?: () => Promise<{ vectorIndexPresent: boolean; textIndexPresent: boolean; appIndexesPresent?: boolean }>;
   queueAges?: () => Promise<QueueAges>;
   model?: () => Promise<{ status: CheckStatus; warm: boolean; source: 'ai-worker' | 'in-process' }>;
   operations?: () => OperationMetric[];
@@ -19,7 +19,7 @@ export interface ReadinessReport {
   generatedAt: string;
   checks: {
     database: { status: 'ok' | 'down'; latencyMs: number; errorClass?: string };
-    indexes: { status: 'ok' | 'degraded'; vectorIndexPresent: boolean; textIndexPresent: boolean };
+    indexes: { status: 'ok' | 'degraded'; vectorIndexPresent: boolean; textIndexPresent: boolean; appIndexesPresent: boolean };
     jobs: { status: 'ok' | 'degraded'; queueAges: QueueAges };
     model: { status: CheckStatus; warm: boolean; source: 'ai-worker' | 'in-process' };
   };
@@ -42,7 +42,7 @@ async function defaultPingDatabase(): Promise<{ ok: boolean; latencyMs: number }
   return { ok: true, latencyMs: Date.now() - started };
 }
 
-async function defaultCheckIndexes(): Promise<{ vectorIndexPresent: boolean; textIndexPresent: boolean }> {
+async function defaultCheckIndexes(): Promise<{ vectorIndexPresent: boolean; textIndexPresent: boolean; appIndexesPresent: boolean }> {
   const [{ verifyRetrievalIndexes }, { verifyQueryIndexes }] = await Promise.all([
     import('@/lib/ai/memory'),
     import('@/lib/db-indexes'),
@@ -53,11 +53,9 @@ async function defaultCheckIndexes(): Promise<{ vectorIndexPresent: boolean; tex
     verifyQueryIndexes(conn.connection.db!),
   ]);
   return {
-    // App (deployment-provisioned) critical indexes gate readiness together
-    // with the retrieval indexes; the boolean fields keep their prior meaning
-    // for the vector/text pair.
-    vectorIndexPresent: retrieval.vectorIndexPresent && appIndexes.present,
-    textIndexPresent: retrieval.textIndexPresent && appIndexes.present,
+    vectorIndexPresent: retrieval.vectorIndexPresent,
+    textIndexPresent: retrieval.textIndexPresent,
+    appIndexesPresent: appIndexes.present,
   };
 }
 
@@ -162,11 +160,14 @@ export async function getReadiness(deps: ReadinessDeps = {}): Promise<ReadinessR
 
   const indexesValue = indexResult.status === 'fulfilled'
     ? indexResult.value
-    : { vectorIndexPresent: false, textIndexPresent: false };
+    : { vectorIndexPresent: false, textIndexPresent: false, appIndexesPresent: false };
+  const appIndexesPresent = indexesValue.appIndexesPresent ??
+    (indexesValue.vectorIndexPresent && indexesValue.textIndexPresent);
   const indexes: ReadinessReport['checks']['indexes'] = {
-    status: indexesValue.vectorIndexPresent && indexesValue.textIndexPresent ? 'ok' : 'degraded',
+    status: indexesValue.vectorIndexPresent && indexesValue.textIndexPresent && appIndexesPresent ? 'ok' : 'degraded',
     vectorIndexPresent: indexesValue.vectorIndexPresent,
     textIndexPresent: indexesValue.textIndexPresent,
+    appIndexesPresent,
   };
 
   const queueAges: QueueAges = queueResult.status === 'fulfilled'

@@ -206,7 +206,7 @@ describe('SLO evaluation', () => {
 describe('readiness', () => {
   const healthyDeps = {
     pingDatabase: async () => ({ ok: true, latencyMs: 3 }),
-    checkIndexes: async () => ({ vectorIndexPresent: true, textIndexPresent: true }),
+    checkIndexes: async () => ({ vectorIndexPresent: true, textIndexPresent: true, appIndexesPresent: true }),
     queueAges: async () => ({ outboxMs: 1000, carrierJobsMs: 2000, shopifyJobsMs: 3000 }),
     model: async () => ({ status: 'ok' as const, warm: true, source: 'ai-worker' as const }),
     operations: () => [],
@@ -220,6 +220,7 @@ describe('readiness', () => {
     const report = await getReadiness(healthyDeps);
     expect(report).toMatchObject({ status: 'ready', httpStatus: 200 });
     expect(report.checks.database).toMatchObject({ status: 'ok', latencyMs: 3 });
+    expect(report.checks.indexes).toMatchObject({ appIndexesPresent: true, vectorIndexPresent: true });
     expect(report.checks.jobs.status).toBe('ok');
   });
 
