@@ -28,6 +28,25 @@ jobs:
         with:
           node-version: "24"
           cache: npm
+      # Reuse build/test transforms across runs (next/jest cache lives in
+      # .next/cache/jest; Next build cache in .next/cache). Keyed on the
+      # lockfile + configs that determine transform output; restore-keys
+      # falls back to the most recent cache for this OS.
+      - uses: actions/cache@v4
+        with:
+          path: .next/cache
+          key: ${{ runner.os }}-nextjs-${{ hashFiles('package-lock.json', 'next.config.*', 'jest.config.js') }}
+          restore-keys: |
+            ${{ runner.os }}-nextjs-
+      # TypeScript incremental state: tsc revalidates file hashes, so a
+      # stale buildinfo is safe (it rebuilds what changed) and a hit skips
+      # re-checking unchanged files.
+      - uses: actions/cache@v4
+        with:
+          path: tsconfig.tsbuildinfo
+          key: ${{ runner.os }}-tsbuildinfo-${{ hashFiles('package-lock.json', 'tsconfig.json') }}
+          restore-keys: |
+            ${{ runner.os }}-tsbuildinfo-
       - run: npm ci
       - run: npm run verify
 
