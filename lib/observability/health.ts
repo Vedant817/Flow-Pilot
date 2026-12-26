@@ -43,15 +43,22 @@ async function defaultPingDatabase(): Promise<{ ok: boolean; latencyMs: number }
 }
 
 async function defaultCheckIndexes(): Promise<{ vectorIndexPresent: boolean; textIndexPresent: boolean; appIndexesPresent: boolean }> {
-  const [{ verifyRetrievalIndexes }, { verifyQueryIndexes }] = await Promise.all([
-    import('@/lib/ai/memory'),
-    import('@/lib/db-indexes'),
-  ]);
   const conn = await dbConnect();
-  const [retrieval, appIndexes] = await Promise.all([
-    withSpan('mongo.indexes.check', { source: 'readiness' }, verifyRetrievalIndexes),
-    verifyQueryIndexes(conn.connection.db!),
-  ]);
+  // App critical indexes and retrieval indexes are verified independently:
+  // the AI memory module pulls in the transformers runtime, whose import
+  // must never poison the (pure Mongo) app-index check in serverless.
+  const { verifyQueryIndexes } = await import('@/lib/db-indexes');
+  const appIndexesPromise = verifyQueryIndexes(conn.connection.db!)
+    .catch(() => ({ present: false }));
+  const retrievalPromise = (async () => {
+    try {
+      const { verifyRetrievalIndexes } = await import('@/lib/ai/memory');
+      return await withSpan('mongo.indexes.check', { source: 'readiness' }, verifyRetrievalIndexes);
+    } catch {
+      return { vectorIndexPresent: false, textIndexPresent: false };
+    }
+  })();
+  const [appIndexes, retrieval] = await Promise.all([appIndexesPromise, retrievalPromise]);
   return {
     vectorIndexPresent: retrieval.vectorIndexPresent,
     textIndexPresent: retrieval.textIndexPresent,
