@@ -45,6 +45,30 @@ export default clerkMiddleware(async (auth, req) => {
         };
 
         if (serviceRoutes(req)) return next();
+
+        // CSRF defense-in-depth for cookie-authenticated mutations: when an
+        // Origin header is present on a state-changing API request, it must
+        // match the appliance host. Service routes (header-secret auth) and
+        // signature-verified public webhooks are exempt above/below.
+        const method = (req as { method?: string }).method ?? 'GET';
+        if (!['GET', 'HEAD', 'OPTIONS'].includes(method) &&
+            req.nextUrl.pathname.startsWith('/api/') && !publicRoutes(req)) {
+            const origin = req.headers?.get?.('origin');
+            if (origin) {
+                let originHost: string | null = null;
+                try { originHost = new URL(origin).host; } catch { originHost = null; }
+                if (!originHost || originHost !== req.nextUrl.host) {
+                    return Response.json({ error: 'Cross-origin request refused' }, {
+                        status: 403,
+                        headers: {
+                            'x-correlation-id': telemetry.correlationId,
+                            'x-trace-id': telemetry.traceId,
+                        },
+                    });
+                }
+            }
+        }
+
         // APIs return 401 JSON for unauthenticated callers (never a redirect).
         if (req.nextUrl.pathname.startsWith('/api/') && !publicRoutes(req)) {
             const a = await auth();

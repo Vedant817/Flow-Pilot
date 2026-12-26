@@ -44,3 +44,25 @@ test.each(['/api/orders', '/api/email-drafts', '/api/admin/schemes/issue/job-1']
     expect(response?.status).toBe(401);
   }
 );
+
+test('cross-origin mutations are refused before session auth', async () => {
+  const auth = Object.assign(jest.fn(async () => ({ userId: 'user-1' })), { protect: jest.fn() });
+  const response = await handler(auth, {
+    nextUrl: { pathname: '/api/orders', host: 'app.example.test' },
+    method: 'POST',
+    headers: new Headers({ origin: 'https://evil.example.test' }),
+  } as never);
+  expect(response?.status).toBe(403);
+  expect(auth).not.toHaveBeenCalled();
+});
+
+test('same-origin mutations proceed to session auth', async () => {
+  const auth = Object.assign(jest.fn(async () => ({ userId: 'user-1' })), { protect: jest.fn() });
+  const response = await handler(auth, {
+    nextUrl: { pathname: '/api/orders', host: 'app.example.test' },
+    method: 'POST',
+    headers: new Headers({ origin: 'https://app.example.test' }),
+  } as never);
+  expect(response?.status).toBe(200);
+  expect(auth).toHaveBeenCalled();
+});
