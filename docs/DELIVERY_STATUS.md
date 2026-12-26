@@ -129,6 +129,24 @@ passing — plus `npm run lint` clean (0 problems) and `npm audit` at 4 high
 (dev-only jsdom chain). The build used a synthetic publishable Clerk key, not
 live service credentials.
 
+CI speed pass (2026-12-26, inspired by reuse/incremental-check designs in
+other toolchains; Blood itself was evaluated and rejected for this stack —
+pre-alpha, no JS interop, experimental Windows target, production use
+discouraged by its own README):
+
+- `verify` no longer forces `jest --runInBand`; it uses `--maxWorkers=50%`.
+  Local full suite: 94 suites / 569 tests passed at 4 workers (17s jest time
+  warm); `npm run verify` exit 0 in 83s warm locally.
+- CI caches `.next/cache` (next/jest transforms + build cache, 90.46 MiB
+  saved) and `tsconfig.tsbuildinfo`, keyed on lockfile/config hashes with
+  prefix restore-keys. First populating run: Verify job 113s (cache save +
+  cold transforms) vs the 75s no-cache baseline for `199d0fa`; benefit
+  shows on cache-hit runs.
+- ExcelJS `sharedStrings: 'emit'` evaluated for the UCI importer and
+  rejected: parse-only bench 8.9s vs 8.5–9.3s for current `'cache'`, and
+  `'emit'` corrupts string cells (2,947 vs 4,070 distinct SKUs). Parse is
+  ~9s of the ~49s import; the rest is bulk writes, so no native parser.
+
 Live disposable-cluster pass (2026-12-26, local Docker MongoDB 7 replica set,
 seeded with 120,000 orders / 2,000 inventory / legacy-org fixtures):
 
